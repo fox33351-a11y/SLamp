@@ -261,6 +261,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       <p class="hint-s" data-layers>Послойно: каждый слой в каждом месте целиком белый или цвета лавы, а доля «лавовых» слоёв плавно идёт за рисунком — с расстояния глаз видит мягкий бледный перелив. «Насыщенность» ~50% — пастельные течения. «Как Mural» — слои через один двигаются навстречу; при выборе высота слоя и выступ ставятся под ваше сопло (0.4: слой 0.14, выступ 0.3 мм), точнее — по пробнику.</p>
       <div class="field" data-layers><span class="lbl">Слои</span>
         <div class="seg" id="l-stepMode" role="group" aria-label="Как двигаются слои"><button data-v="dither" aria-pressed="true">Растр по слоям</button><button data-v="both" aria-pressed="false">Как Mural (через слой)</button></div></div>
+      <div class="field" data-layers data-both><label for="l-stepPure">Чистые зоны <output id="o-l-stepPure"></output></label><input type="range" id="l-stepPure" min="0" max="0.4" step="0.05" value="0.15" title="Где рисунок почти одного цвета, оба слоя печатаются этим цветом: жёлтое остаётся чисто жёлтым и снаружи, и изнутри. 0 — строго через слой, как раньше"></div>
       <div class="field" data-layers data-both><label for="l-stepD">Выступ слоя <output id="o-l-stepD"></output></label><input type="range" id="l-stepD" min="0" max="0.8" step="0.05" value="0.2"></div>
       <div class="field" data-layers data-dither><label for="l-stepSat">Насыщенность (сколько максимум слоёв цвета лавы) <output id="o-l-stepSat"></output></label><input type="range" id="l-stepSat" min="0.1" max="1" step="0.05" value="1"></div>
       <div class="field" data-layers><label for="l-stepK">Контраст рисунка <output id="o-l-stepK"></output></label><input type="range" id="l-stepK" min="0" max="1" step="0.05" value="0.3"></div>
@@ -1203,6 +1204,7 @@ function lavaField(o, H, R) {
 function lavaFlow(o, H, R, N) {
   const L = 15 + 4 * (30 - o.lavaCells), tilt = (o.lavaAngle || 0) * Math.PI / 180;   // крупность в мм, наклон потока
   const st = 3, w = o.lavaWarp, thr = -.25 + Math.min(.35, o.lavaW / 28);                // вытянутость, вихри, порог русел
+  const clean = o.lavaBlend === 'layers' && o.stepMode === 'both' && (typeof o.stepPure === 'function' || (o.stepPure ?? .15) > 0);   // при «Чистые зоны» = 0 — прежний рисунок
   return (th, t) => {
     const z = t * H, a = th + Math.tan(tilt) * z / R;                                   // вдоль потока — вверх по спирали
     const p = [R * Math.cos(a) / L, R * Math.sin(a) / L, z / (L * st)];
@@ -1220,6 +1222,9 @@ function lavaFlow(o, H, R, N) {
     // в руслах — мраморные разводы: тонкий рельеф 0.5 мм, в печати он тоже даёт более тёмные линии
     const marble = Math.pow(.5 + .5 * Math.sin((pw[2] * 9 + 4 * N.n(pw[0] * 3, pw[1] * 3, pw[2] * 1.5)) * Math.PI), 6);
     // разводы ниже порога 0.45 — в 3MF они тоже цветом абажура (светлые прожилки в лаве), как на картинке
+    // «Как Mural»: переход русло → корка один и плавный. Светлые прожилки и свечение тонкой корки у края дают
+    // лишнюю жёлтую кайму и оранжевую полосу за ней (красный–жёлтый–оранжевый), поэтому там их нет, а край шире.
+    if (clean) return { crack: smooth01(thr + 2 * sw, thr - 2 * sw, channel), plate: Math.min(1, crust + open * marble * .12) };
     const glow = Math.max(open * (1 - .7 * marble), smooth01(.14, .04, crust) * .7);    // тонкая корка у края тоже просвечивает
     return { crack: glow, plate: Math.min(1, crust + open * marble * .12) };
   };
@@ -1494,11 +1499,15 @@ function seamCut(o) {
   return th => { const a = Math.abs(((th - Math.PI / 2) % TAU + TAU + Math.PI) % TAU - Math.PI); return a < hw ? d * (1 - a / hw) : 0; };
 }
 function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
-  if (o.seam) { const f0 = outerF, g = seamCut(o); outerF = (th, z) => f0(th, z) - g(th); }
+  if (o.seam) { const f0 = outerF, g = seamCut(o); outerF = (th, z) => f0(th, z) - g(th);
+    // и изнутри: шов внутренней стенки тоже прячется в желобок (стенка там тоньше на обе глубины, но не тоньше 2 линий)
+    const di = Math.max(0, Math.min(1, (o.wall - 2 * (o.nozzle || .4) - SEAM.d) / SEAM.d)), i0 = sf.inner;
+    if (di > 0) sf = { ...sf, inner: (th, z) => i0(th, z) + di * g(th) }; }
   if (o.cut && CUTS[o.cut]) return [cutWall(sf, o, z0, z1, outerF)];
   if (o.cpat && CPATS[o.cpat]) return patternWall(sf, o, z0, z1, outerF, alignTop);
   if (!layered(o) || !sf.crackAt) return [revolve(outerF, sf.inner, z0, z1, sf.NT, Math.max(2, Math.round(sf.NZ * (z1 - z0) / sf.H)), sf.phase)];
   const both = o.stepMode === 'both', L = o.layerH || .2, d = o.stepD ?? (both ? .45 : .2), K = 1 + 8 * (o.stepK ?? .3), sat = o.stepSat ?? 1;
+  const pureAt = typeof o.stepPure === 'function' ? o.stepPure : () => o.stepPure ?? .15; // функция от угла — для пробника «половина/половина»
   const Nc = ditherCells(o), NT = Math.min(sf.NT, Math.max(180, Math.round(TAU * o.shadeR / 1.6))), out = [];
   const cK = (th, z) => Math.min(1, Math.max(0, (sf.crackAt(th, z) - .5) * K + .5)); // контраст рисунка
   const share = (th, z) => { const v = sat * cK(th, z); return v < .05 ? 0 : v; };   // доля слоёв цвета лавы; почти белое — чисто белое, без одиночных точек
@@ -1526,7 +1535,10 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
     w.tg = tg; w.g = new Float32Array(w.v.length / 3).fill(inG); w.ring = true; w.lavaLayers = lav.size; out.push(w, core);
   } else for (let k = 0; k < n; k++) {
     const a = Math.max(z0, base + k * L), b = Math.min(z1, base + (k + 1) * L), zc = (a + b) / 2, idx = Math.round((alignTop ? z1 - b : a) / L);
-    const lavaLayer = idx % 2 === 0, off = th => d * (lavaLayer ? cK(th, zc) : 1 - cK(th, zc)), gAt = () => lavaLayer ? 1 : 0;
+    const lavaLayer = idx % 2 === 0, off = th => d * (lavaLayer ? cK(th, zc) : 1 - cK(th, zc));
+    // чистые зоны: где рисунок почти весь одного цвета, оба слоя этого цвета — утопленный сосед не подмешивает чужой цвет
+    // ни снаружи, ни изнутри (иначе «чисто жёлтое» выходит оранжевым). pure = 0 — как раньше, строго через слой.
+    const gAt = th => { const c = cK(th, zc), pure = pureAt(th); return c < pure ? 0 : c > 1 - pure ? 1 : lavaLayer ? 1 : 0; };
     const ring = revolve((th) => outerF(th, zc) + off(th), (th) => sf.inner(th, zc), a, b, NT, 2, sf.phase ? () => sf.phase(zc) : null);
     const g = new Float32Array(ring.v.length / 3); for (let i = 0; i < g.length; i++) g[i] = gAt(Math.atan2(ring.v[3 * i + 1], ring.v[3 * i]));
     ring.g = g; ring.ring = true; out.push(ring);
@@ -1535,7 +1547,7 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
   // со смешанным цветом (g = доля цвета лавы), а печатаются кольца
   const pv = revolve((th, z) => outerF(th, z) + d / 2, sf.inner, z0, z1, sf.NT, Math.max(2, Math.round(sf.NZ * (z1 - z0) / sf.H)), sf.phase), g = [];
   for (let i = 0; i < pv.v.length; i += 3) { const th = Math.atan2(pv.v[i + 1], pv.v[i]), z = pv.v[i + 2], c = cK(th, z), diff = d * (2 * c - 1);
-    g.push(both ? .5 + .5 * Math.sign(diff) * .85 * Math.min(1, Math.abs(diff) / HIDE) : share(th, z)); }
+    const pure = pureAt(th); g.push(both ? (c < pure ? 0 : c > 1 - pure ? 1 : .5 + .5 * Math.sign(diff) * .85 * Math.min(1, Math.abs(diff) / HIDE)) : share(th, z)); }
   pv.g = Float32Array.from(g); pv.blend = true; out[0].preview = pv;
   return out;
 }
@@ -2803,7 +2815,7 @@ function lampOpts() {
   const o = { draft: !!state.draft, wallMode: state.wallMode, support: state.support, kind: state.kind, socket: state.socket, shadeLock: state.lock, joint: state.joint,
     profile: edProfile.pts.map(p => p.slice()), twist: edTwist.pts.map(p => p.slice()), depth: edDepth.pts.map(p => p.slice()),
     ped: $('l-ped').value, section: $('l-section').value, insert: $('l-insert').checked, fitTest: $('l-test').checked, blendTest: $('l-blendTest').checked, seam: $('l-seam').checked, patA: $('l-patA').value, patB: $('l-patB').value, stem: $('l-stem').value, base: $('l-base').value, legShape: $('l-legShape').value, legT: 6 };
-  for (const k of ['nA', 'nB', 'mix', 'amp', 'shadeR', 'shadeH', 'wall', 'stemH', 'stemR', 'stemBend', 'baseR', 'baseH', 'legN', 'legH', 'legSpread', 'legW', 'led', 'waist', 'waistZ', 'rim', 'hole', 'seat', 'seatH', 'floor', 'lava', 'lavaCells', 'lavaW', 'lavaVeins', 'lavaWarp', 'lavaSeed', 'stepD', 'stepK', 'stepSat', 'layerH', 'dotK', 'gradK', 'topoS', 'topoH', 'vitS', 'vitW', 'lenD', 'lenS', 'jupB', 'jupT', 'vxR', 'vxA', 'vxK', 'jpS', 'lavaAngle', 'sides', 'secK', 'soft', 'folds', 'tiers', 'tierFlare', 'pedH', 'pedR', 'pedTop']) o[k] = num('l-' + k);
+  for (const k of ['nA', 'nB', 'mix', 'amp', 'shadeR', 'shadeH', 'wall', 'stemH', 'stemR', 'stemBend', 'baseR', 'baseH', 'legN', 'legH', 'legSpread', 'legW', 'led', 'waist', 'waistZ', 'rim', 'hole', 'seat', 'seatH', 'floor', 'lava', 'lavaCells', 'lavaW', 'lavaVeins', 'lavaWarp', 'lavaSeed', 'stepD', 'stepK', 'stepSat', 'stepPure', 'layerH', 'dotK', 'gradK', 'topoS', 'topoH', 'vitS', 'vitW', 'lenD', 'lenS', 'jupB', 'jupT', 'vxR', 'vxA', 'vxK', 'jpS', 'lavaAngle', 'sides', 'secK', 'soft', 'folds', 'tiers', 'tierFlare', 'pedH', 'pedR', 'pedTop']) o[k] = num('l-' + k);
   for (const el of document.querySelectorAll('#g-lamp [data-sec]')) { const d = el.dataset.sec;
     el.hidden = o.section === 'round' || (d === 'poly' && o.section !== 'poly') || (d === 'soft' && !['poly', 'super'].includes(o.section)) || (d === 'n' && o.section === 'heart') || (d === 'k' && ['poly', 'heart'].includes(o.section)); }
   for (const el of document.querySelectorAll('#g-lamp [data-tiers]')) el.hidden = !(o.tiers > 0);
@@ -3150,7 +3162,7 @@ const fmt = { 'k-cell': mm, 'k-W': mm, 'k-HP': mm, 'k-line': v => (+v).toFixed(1
   'l-stemH': mm, 'l-stemR': v => 2 * v + ' мм', 'l-stemBend': mm, 'l-baseR': v => 2 * v + ' мм', 'l-baseH': mm, 'l-legN': v => v, 'l-legH': mm, 'l-legSpread': v => 2 * v + ' мм', 'l-legW': v => (+v).toFixed(1) + ' мм',
   'b-sides': v => v, 'b-secK': pct, 'b-soft': pct, 'b-folds': v => +v ? v : 'нет', 'b-tiers': v => +v ? v : 'нет', 'b-tierFlare': pct, 'b-n': v => v, 'b-amp': pct,
   'l-pedH': mm, 'l-pedR': v => 2 * v + ' мм', 'l-pedTop': pct, 'l-sides': v => v, 'l-secK': pct, 'l-soft': pct, 'l-folds': v => +v ? v : 'нет', 'l-tiers': v => +v ? v : 'нет', 'l-tierFlare': pct,
-  'l-lava': v => +v ? v + ' мм' : 'вровень с абажуром', 'l-lavaAngle': v => v + '°', 'l-lavaCells': v => v, 'l-lavaW': mm, 'l-lavaVeins': pct, 'l-stepD': v => (+v).toFixed(2) + ' мм', 'l-stepK': pct, 'l-stepSat': pct, 'l-gradK': pct, 'l-topoS': v => v + ' мм', 'l-topoH': v => (+v).toFixed(1) + ' мм', 'l-vitS': v => v + ' мм', 'l-vitW': v => (+v).toFixed(1) + ' мм', 'l-lenD': v => (+v).toFixed(1) + ' мм', 'l-lenS': v => v + ' мм', 'l-jupB': v => v, 'l-jupT': pct, 'l-vxR': v => 'Ø' + 2 * v + ' мм', 'l-vxA': v => v, 'l-vxK': v => (+v).toFixed(1), 'l-jpS': v => '×' + (+v).toFixed(2), 'l-valT': v => (+v).toFixed(2), 'l-cutW': v => (+v).toFixed(1) + ' мм', 'l-cutS': v => '×' + (+v).toFixed(2), 'l-cutN': v => +v ? v : 'авто', 'l-cutM': v => v + ' мм', 'l-dotK': v => v + ` (${(v * state.nozzle).toFixed(1)} мм)`, 'l-layerH': v => (+v).toFixed(2) + ' мм', 'l-lavaWarp': pct,
+  'l-lava': v => +v ? v + ' мм' : 'вровень с абажуром', 'l-lavaAngle': v => v + '°', 'l-lavaCells': v => v, 'l-lavaW': mm, 'l-lavaVeins': pct, 'l-stepD': v => (+v).toFixed(2) + ' мм', 'l-stepK': pct, 'l-stepSat': pct, 'l-stepPure': v => +v ? Math.round(v * 100) + '%' : 'выкл.', 'l-gradK': pct, 'l-topoS': v => v + ' мм', 'l-topoH': v => (+v).toFixed(1) + ' мм', 'l-vitS': v => v + ' мм', 'l-vitW': v => (+v).toFixed(1) + ' мм', 'l-lenD': v => (+v).toFixed(1) + ' мм', 'l-lenS': v => v + ' мм', 'l-jupB': v => v, 'l-jupT': pct, 'l-vxR': v => 'Ø' + 2 * v + ' мм', 'l-vxA': v => v, 'l-vxK': v => (+v).toFixed(1), 'l-jpS': v => '×' + (+v).toFixed(2), 'l-valT': v => (+v).toFixed(2), 'l-cutW': v => (+v).toFixed(1) + ' мм', 'l-cutS': v => '×' + (+v).toFixed(2), 'l-cutN': v => +v ? v : 'авто', 'l-cutM': v => v + ' мм', 'l-dotK': v => v + ` (${(v * state.nozzle).toFixed(1)} мм)`, 'l-layerH': v => (+v).toFixed(2) + ' мм', 'l-lavaWarp': pct,
   'v-cracks': v => v, 'v-kh': pct, 'v-kw': pct, 'v-wall': v => (+v).toFixed(1) + ' мм', 'v-ridge': v => (+v).toFixed(1) + ' мм', 'c-temp': v => v + ' K' };
 const num = id => +$(id).value;
 let result = null, timer = 0;
