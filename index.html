@@ -245,12 +245,13 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       <div class="field" data-cp="vortex"><label for="l-vxR">Размер диска <output id="o-l-vxR"></output></label><input type="range" id="l-vxR" min="25" max="110" step="1" value="60"></div>
       <div class="field" data-cp="vortex"><label for="l-vxA">Рукавов <output id="o-l-vxA"></output></label><input type="range" id="l-vxA" min="1" max="6" step="1" value="3"></div>
       <div class="field" data-cp="vortex"><label for="l-vxK">Закрученность <output id="o-l-vxK"></output></label><input type="range" id="l-vxK" min="0.2" max="3" step="0.1" value="1.2"></div>
-      <div class="field" data-cp="japan"><label for="l-jp">Узор</label><select id="l-jp"></select></div>
+      <div class="field" data-cp="japan daynight"><label for="l-jp">Узор <span data-cp="daynight">(днём, снаружи)</span></label><select id="l-jp"></select></div>
+      <div class="field" data-cp="daynight"><label for="l-jpB">Ночью проступает (изнутри)</label><select id="l-jpB"></select></div>
       <div class="field" data-cp="scene"><label for="l-sc">Рисунок</label><select id="l-sc"></select></div>
-      <div class="field" data-cp="japan scene"><label for="l-jpS">Масштаб <output id="o-l-jpS"></output></label><input type="range" id="l-jpS" min="0.6" max="1.8" step="0.05" value="1"></div>
+      <div class="field" data-cp="japan scene daynight"><label for="l-jpS">Масштаб <output id="o-l-jpS"></output></label><input type="range" id="l-jpS" min="0.6" max="1.8" step="0.05" value="1"></div>
       <label class="check" data-cp="japan"><input type="checkbox" id="l-jpFull"> Цвет насквозь стенки (витраж: цвет 1 — непрозрачный каркас, остальные — полупрозрачный PLA)</label>
       <div class="field" data-cp="any"><label for="l-pal">Палитра</label><select id="l-pal"></select></div>
-      <div class="row" data-cp="topo vitrage lenti jupiter vortex japan scene"><button class="btn" id="l-cpNew">Другой рисунок</button></div>
+      <div class="row" data-cp="topo vitrage lenti jupiter vortex japan scene daynight"><button class="btn" id="l-cpNew">Другой рисунок</button></div>
       <p class="hint-s" data-cp="any" id="cp-hint"></p>
       <label class="check"><input type="checkbox" id="l-lavaOn"> Трещины-лава на абажуре</label>
       <div class="field" data-lava><label for="l-lava">Глыбы над трещинами <output id="o-l-lava"></output></label><input type="range" id="l-lava" min="0" max="8" step="0.5" value="3"></div>
@@ -330,6 +331,10 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       <div class="body">
       <p class="hint-s">Готовые файлы и что печатать — ниже.</p>
       <label class="check" data-s="bulb"><input type="checkbox" id="l-insert"> Цветная вставка: тонкий рукав внутри абажура, меняет цвет света — вынул, вставил другой</label>
+      <label class="check" data-s="bulb"><input type="checkbox" id="l-moire"> Муар: рёбра внутри абажура и вставка-решётка — со светом по лампе идут широкие волны; повернули вставку или прошли мимо — волны плывут</label>
+      <div class="field" data-moire hidden><label for="l-moireP">Шаг рёбер <output id="o-l-moireP"></output></label><input type="range" id="l-moireP" min="3" max="8" step="0.5" value="4" title="Рёбра изнутри абажура: половина шага — ребро 1.2 мм, половина — тонкая стенка. Мельче шаг — тоньше полоски, волны те же"></div>
+      <div class="field" data-moire hidden><label for="l-moireD">Волн по кругу <output id="o-l-moireD"></output></label><input type="range" id="l-moireD" min="-6" max="6" step="1" value="2" title="На сколько полос во вставке больше, чем рёбер: столько волн по кругу. 0 — волны идут только от наклона"></div>
+      <div class="field" data-moire hidden><label for="l-moireA">Наклон полос вставки <output id="o-l-moireA"></output></label><input type="range" id="l-moireA" min="0" max="30" step="1" value="12" title="Косые полосы на прямых рёбрах дают косые волны; при повороте вставки волны бегут вверх или вниз"></div>
       <label class="check"><input type="checkbox" id="l-test" checked> Добавить пробник посадок: замок, отверстие под патрон и щель ножки в миниатюре — напечатайте первым, 20 минут</label>
       </div></details>
     </section>
@@ -411,7 +416,7 @@ function transformShell(s, m) { // m: 3x4 [[r00,r01,r02,tx],...]
              m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3]);
   }
   if (s.g) o.g = s.g; // маска свечения по вершинам (трещины-лава) переезжает вместе с деталью
-  if (s.tg) o.tg = s.tg; if (s.mural) o.mural = s.mural; if (s.cut) o.cut = true; if (s.lavaLayers !== undefined) o.lavaLayers = s.lavaLayers;
+  if (s.tg) o.tg = s.tg; if (s.mural) o.mural = s.mural; if (s.trans) o.trans = s.trans; if (s.tcB) o.tcB = s.tcB; if (s.cut) o.cut = true; if (s.lavaLayers !== undefined) o.lavaLayers = s.lavaLayers;
   if (s.sep) o.sep = s.sep; if (s.tc) o.tc = s.tc; if (s.tcs) o.tcs = s.tcs; if (s.hide) o.hide = true; if (s.swapN !== undefined) o.swapN = s.swapN; if (s.ring) o.ring = true; if (s.blend) o.blend = true; if (s.preview) o.preview = transformShell(s.preview, m); // послойные кольца: гладкая замена для превью
   return orient(o); // зеркальные преобразования меняют обход
 }
@@ -1383,9 +1388,11 @@ function shadeSurface(o) {
   const crackAt = lava ? (th, z) => lava(th, z / H).crack : null;
   const q = o.draft ? .45 : 1; // пока тянут ручку — грубее, но мгновенно
   // узким трещинам нужна сетка мельче миллиметра, иначе края идут «лесенкой»
-  const NT = Math.round(q * (lavaOn ? Math.min(900, 2 * Math.PI * R * 1.1 / .85) : Math.min(720, Math.max(o.section && o.section !== 'round' ? 480 : 320, 20 * Math.max(o.nA, o.nB)))));
+  let NT = Math.round(q * (lavaOn ? Math.min(900, 2 * Math.PI * R * 1.1 / .85) : Math.min(720, Math.max(o.section && o.section !== 'round' ? 480 : 320, 20 * Math.max(o.nA, o.nB)))));
+  const NTm = o.moire ? Math.min(1400, 6 * moireN(o, R)) : 0; // рёбрам муара — не меньше 6 точек на шаг
   const NZ = Math.round(q * (lavaOn ? (o.lavaBlend === 'halftone' ? Math.min(800, H / .3) : Math.min(360, H / .7)) : Math.min(320, Math.max(140, H / .8))));
   const valley = z => { let m = Infinity; for (let j = 0; j < 240; j++) m = Math.min(m, outer(TAU * j / 240, z)); return m; };
+  if (NTm > NT) NT = NTm;
   // внутренняя стенка всегда гладкая: это сам профиль формы, сжатый на самую глубокую впадину узора
   // по всему абажуру, минус толщина стенки. Так она нигде не выходит наружу и не повторяет рельеф
   let deepest = 0;
@@ -1438,13 +1445,14 @@ function shadeSurface(o) {
   const down = blur(lack, 1);
   let lift = 0; for (let k = 0; k < sm.length; k++) { sm[k] -= down[k]; lift = Math.max(lift, sm[k] - tab[k]); }
   for (let k = 0; k < sm.length; k++) sm[k] -= lift;
-  const inner = (th, z) => {
+  let inner = (th, z) => {
     const fi = Math.min(ZN - 1, Math.max(0, z / H * (ZN - 1))), i0 = Math.min(ZN - 2, Math.floor(fi)), u = fi - i0;
     const at = (i, zz) => { const fj = (((th - phase(zz)) % TAU + TAU) % TAU) / TAU * TN, j0 = Math.floor(fj) % TN, w = fj - Math.floor(fj);
       return sm[i * TN + j0] * (1 - w) + sm[i * TN + (j0 + 1) % TN] * w; };
     return at(i0, H * i0 / (ZN - 1)) * (1 - u) + at(i0 + 1, H * (i0 + 1) / (ZN - 1)) * u;
   };
   inner.lift = lift;
+  if (o.moire) { const i0 = inner, rib = moireRibs(o, R); inner = (th, z) => i0(th, z) - rib(th); inner.lift = lift; } // муар: решётка рёбер изнутри
   const innerMin = z => { let m = Infinity; for (let j = 0; j < 240; j++) m = Math.min(m, inner(TAU * j / 240, z)); return m; };
   const innerMax = z => { let m = 0; for (let j = 0; j < 240; j++) m = Math.max(m, inner(TAU * j / 240, z)); return m; };
   return { H, R, relief, outer, base, crackAt, inner, innerMin, innerMax, phase, NT, NZ, valley,
@@ -1494,7 +1502,8 @@ function vaseShade(o) {
   // дно заходит в стенку по всему кругу (внутренняя поверхность гладкая), а не касается только впадин
   shells.push(revolve((th, z) => sf.inner(th, 0) + W * .75, () => floorIn, 0, FL, sf.NT, 2));
   glowMask(shells[0], sf, W, o);
-  if (o.insert && o.socket !== 'module') extra.insert = [insertSleeve(sf, FL, H)];
+  if ((o.insert || o.moire) && o.socket !== 'module') extra.insert = [insertSleeve(sf, FL, H, o)];
+  if (o.moire && extra.insert) moireTrans(shells[0], o, sf.R, extra.insert[0].moireRm, FL, H - 1);
   maskRest(shells, o);
   return { shade: shells, sf, slope, FL, extra };
 }
@@ -1502,14 +1511,44 @@ function vaseShade(o) {
 // Цветная вставка: тонкий рукав внутри, опускается сверху и стоит на дне абажура. Радиус на каждой высоте —
 // самое узкое место стенки выше него (по тому же углу) минус зазор: иначе не пройдёт через горло.
 const INSERT = { wall: .8, clear: .4 };
-function insertSleeve(sf, z0, H) {
+// Муар: изнутри абажура — вертикальные рёбра (толстая стенка светит тусклее: тёмные полосы на просвет), во вставке — косые
+// прорези с чуть другим числом полос. Две решётки накладываются — по лампе идут широкие плавные волны; повернул вставку
+// или сам прошёл мимо — волны плывут. p — шаг рёбер, d — их высота, iw — стенка вставки (полоски между прорезями), ring — пояски.
+const MOIRE = { p: 4, d: 1.2, iw: 1.2, ring: 35, ringW: 2.4, edge: 5 };
+const moireN = (o, R) => Math.max(24, Math.round(TAU * R / (o.moireP || MOIRE.p)));
+function moireRibs(o, R) {
+  const n = moireN(o, R), d = o.moireH ?? MOIRE.d;
+  return th => { const f = ((th / TAU * n) % 1 + 1) % 1; return d * smooth01(.29, .21, Math.abs(f - .5)); }; // ребро — половина шага, края скруглены
+}
+// вставка-решётка: полос на moireD больше, чем рёбер, и они наклонены на moireA° (0 — вертикально)
+function moireMask(o, R, Rm, z0, z1) {
+  const n = moireN(o, R) + Math.round(o.moireD ?? 2), a = (o.moireA ?? 12) * Math.PI / 180, pitch = TAU * Rm / n, M = MOIRE;
+  return (p, q) => { const ph = (p * Rm + (q - z0) * Math.tan(a)) / pitch, fr = ph - Math.floor(ph);
+    const bar = (.25 - Math.abs(fr - .5)) * pitch * Math.cos(a);                     // > 0 — полоска, < 0 — прорезь
+    const zr = (q - z0 - M.edge) % M.ring, ring = M.ringW / 2 - Math.min(zr, M.ring - zr); // пояски держат полоски вместе
+    return Math.max(bar, ring, M.edge - (q - z0), M.edge - (z1 - q)); };             // сплошные края сверху и снизу
+}
+function moireSleeve(o, R, rs, z0, z1) {
+  const Rm = rs(0, (z0 + z1) / 2), mask = moireMask(o, R, Rm, z0, z1), M = MOIRE, NP = Math.max(480, Math.round(TAU * Rm / .6)), NQ = Math.max(8, Math.round((z1 - z0) / 1.2) + 1); // полосы почти вертикальные: по высоте сетка реже
+  const at = f => (p, q) => { const r = f(p, q); return [r * cos(p), r * sin(p), q]; };
+  const sh = perforate(NP, NQ, true, j => TAU * j / NP, i => z0 + (z1 - z0) * i / (NQ - 1), mask, at(rs), at((p, q) => rs(p, q) - M.iw));
+  sh.moireRm = Rm; return sh;
+}
+// для превью ночью: доля света сквозь ребро абажура и вставку по лучу от оси (PLA гасит свет ~вдвое на 0.8 мм)
+function moireTrans(s, o, R, Rm, z0, z1) {
+  const rib = moireRibs(o, R), mask = moireMask(o, R, Rm, z0, z1), k = Math.pow(2, -MOIRE.iw / .8), t = new Float32Array(s.v.length / 3);
+  for (let i = 0; i < t.length; i++) { const th = Math.atan2(s.v[3 * i + 1], s.v[3 * i]), z = s.v[3 * i + 2];
+    t[i] = Math.pow(2, -rib(th) / .8) * (mask(th, z) > 0 ? k : 1); }
+  s.trans = t;
+}
+function insertSleeve(sf, z0, H, o) {
   const NA = 960, dz = 1, NZ = Math.ceil(H / dz) + 1, tab = [];
   for (let j = 0; j < NA; j++) {
     const col = new Float64Array(NZ); let m = Infinity;
     for (let i = NZ - 1; i >= 0; i--) {
       const z = Math.min(H, i * dz); // острые внутренние углы (сердце, звезда) уже шага таблицы — берём минимум по 4 точкам внутри ячейки
       for (let q = 0; q < 4; q++) m = Math.min(m, sf.inner(TAU * (j + q / 4) / NA, z));
-      col[i] = m - INSERT.clear - .3; // запас: закрученные канавки между строками таблицы чуть глубже, чем в её точках
+      col[i] = m - INSERT.clear - .3; // у муара sf.inner уже с рёбрами — вставка проходит мимо них // запас: закрученные канавки между строками таблицы чуть глубже, чем в её точках
     }
     tab.push(col);
   }
@@ -1520,6 +1559,7 @@ function insertSleeve(sf, z0, H) {
     let m = Infinity; for (let d = -4; d <= 5; d++) m = Math.min(m, tab[(j + d + NA) % NA][i0]); // ±1.5 мм по кругу: при закрутке угол сечения смещается между строками
     return m;
   };
+  if (o && o.moire) return moireSleeve(o, sf.R, rs, z0, H - 1);
   return revolve(rs, (th, z) => rs(th, z) - INSERT.wall, z0, H - 1, 480, Math.ceil((H - 1 - z0) / 1.5));
 }
 
@@ -1704,7 +1744,7 @@ function cutWall(sf, o, z0, z1, outerF) {
 // Стенка — сетка «клеток» (по кругу × слой). Каждая клетка целиком одного из 4 цветов (tc: 0 — цвет 1 «абажур», 1 — цвет 2,
 // 2 — цвет 3, 3 — цвет 4), обе её половинки — одного цвета (считается по центру клетки). Цвет — в наружной «коже»
 // (отдельный объект, глубина = «Глубина цвета» × сопло), сердечник — цвета 1; у витража цвет насквозь (стёкла светятся).
-const CPATS = { relief: 'Цвет по рельефу (во впадинах)', gradient: 'Градиент по высоте', topo: 'Топография', sweater: 'Свитер', vitrage: 'Витраж', lenti: 'Лентикуляр', jupiter: 'Юпитер', vortex: 'Чёрная дыра', japan: 'Японские узоры', scene: 'Картины и материалы' };
+const CPATS = { relief: 'Цвет по рельефу (во впадинах)', gradient: 'Градиент по высоте', topo: 'Топография', sweater: 'Свитер', vitrage: 'Витраж', lenti: 'Лентикуляр', jupiter: 'Юпитер', vortex: 'Чёрная дыра', japan: 'Японские узоры', scene: 'Картины и материалы', daynight: 'День / ночь (два рисунка по периметрам)' };
 const TC_SLOT = [3, 1, 5, 6]; // цвет узора → пластик в 3MF (как у лавы: 3 — абажур, 1 — лава, 5/6 — дополнительные)
 // свитер: полосы узора сверху вниз, '.' — фон (цвет 1), '#' — цвет 2, '+' — цвет 3, 'o' — цвет 4; каждая полоса повторяется по кругу
 const KNIT = {
@@ -1764,21 +1804,26 @@ function vitrageField(o, R, z0, z1) {
 // Стенка с плавными границами цветов: сетка ~0.8 мм режется по каждой «линии уровня» levels[i](u, z) = 0 (как лава),
 // затем цвет каждого треугольника — color(u, z) в его центре. Границы цветов — гладкие кривые, не ступеньки клеток.
 // full — цвет насквозь стенки (витраж), иначе — наружная кожа «Глубина цвета» + сердечник отдельным объектом.
-function smoothColorWall(sf, o, z0, z1, outerF, levels, color, full) {
+// полоса стенки между outF и inF, разрезанная точно по границам levels; tc — цвет треугольника, tc2 — второй цвет (для превью)
+function colorBand(sf, o, z0, z1, outF, inF, levels, color, color2) {
   const R = o.shadeR, ph = z => sf.phase ? sf.phase(z) : 0;
   const uOf = (x, y, z) => (((Math.atan2(y, x) - ph(z)) % TAU + TAU) % TAU) * R;
   const NT = Math.min(1100, Math.max(240, Math.round(TAU * R / .8))), NZ = Math.max(8, Math.round((z1 - z0) / .8)); // шаг 0.8 мм: край всё равно режется точно
-  const skinT = Math.min((o.colorDepth || 1) * (o.nozzle || .4), Math.max(.3, o.wall - (o.nozzle || .4)));
-  const skinIn = full ? sf.inner : (th, z) => outerF(th, z) - skinT;
-  let w = revolve(outerF, skinIn, z0, z1, NT, NZ, sf.phase);
+  let w = revolve(outF, inF, z0, z1, NT, NZ, sf.phase);
   for (const lv of levels) { const g = new Float32Array(w.v.length / 3);
     for (let i = 0; i < g.length; i++) { const x = w.v[3 * i], y = w.v[3 * i + 1], z = w.v[3 * i + 2]; g[i] = Math.min(1, Math.max(0, .45 + .08 * lv(uOf(x, y, z), z))); }
     w.g = g; w = splitByMask(w, .45); }
-  const tc = new Uint8Array(w.t.length / 3), rows = new Map();
+  const tc = new Uint8Array(w.t.length / 3), tc2 = color2 ? new Uint8Array(tc.length) : null, rows = new Map();
   for (let q = 0; q < tc.length; q++) { let x = 0, y = 0, z = 0; for (let m = 0; m < 3; m++) { const v = w.t[3 * q + m] * 3; x += w.v[v] / 3; y += w.v[v + 1] / 3; z += w.v[v + 2] / 3; }
-    tc[q] = color(uOf(x, y, z), z); const k = Math.floor(z / .3); if (!rows.has(k)) rows.set(k, new Set()); rows.get(k).add(tc[q]); }
+    const u = uOf(x, y, z); tc[q] = color(u, z); if (tc2) tc2[q] = color2(u, z); const k = Math.floor(z / .3); if (!rows.has(k)) rows.set(k, new Set()); rows.get(k).add(tc[q]); }
   let swaps = 0; for (const st of rows.values()) swaps += st.size;
-  const sh = new Shell(); sh.v = Array.from(w.v); sh.t = Array.from(w.t); sh.tc = tc; sh.g = new Float32Array(sh.v.length / 3).fill(insideG(o)); sh.swapN = swaps;
+  const sh = new Shell(); sh.v = Array.from(w.v); sh.t = Array.from(w.t); sh.tc = tc; if (tc2) sh.tcB = tc2; sh.g = new Float32Array(sh.v.length / 3).fill(insideG(o)); sh.swapN = swaps;
+  return sh;
+}
+function smoothColorWall(sf, o, z0, z1, outerF, levels, color, full) {
+  const skinT = Math.min((o.colorDepth || 1) * (o.nozzle || .4), Math.max(.3, o.wall - (o.nozzle || .4)));
+  const skinIn = full ? sf.inner : (th, z) => outerF(th, z) - skinT;
+  const sh = colorBand(sf, o, z0, z1, outerF, skinIn, levels, color);
   if (full) return [sh];
   sh.sep = 'skin'; const core = revolve(skinIn, sf.inner, z0, z1, sf.NT, Math.max(2, Math.round(sf.NZ * (z1 - z0) / sf.H)), sf.phase);
   core.g = new Float32Array(core.v.length / 3).fill(insideG(o)); core.hide = true;
@@ -1956,6 +2001,17 @@ function shapeField(shapes, C) {
   return { levels: [level], color };
 }
 function jpWall(sf, o, z0, z1, outerF) { const F = jpField(o, o.shadeR, z0, z1); return smoothColorWall(sf, o, z0, z1, outerF, F.levels, F.color, !!o.jpFull); }
+// День / ночь — чередование периметров: наружная кожа (colorDepth линий) — рисунок А цветами 1/2, всё остальное — рисунок Б
+// цветами 3/4. Это два объекта на одном месте: слайсер печатает их своими периметрами, цвета не перетекают. Днём виден
+// отражённый свет — почти только кожа (А); ночью свет идёт насквозь обоих — тёмный цвет Б проступает поверх А.
+function dayNightWall(sf, o, z0, z1, outerF) {
+  const R = o.shadeR, A = jpField(o, R, z0, z1), B = jpField({ ...o, jp: o.jpB || 'fuji', cpatSeed: (o.cpatSeed || 1) + 17 }, R, z0, z1);
+  const skinT = Math.min((o.colorDepth || 1) * (o.nozzle || .4), Math.max(.3, o.wall - 2 * (o.nozzle || .4))), skinIn = (th, z) => outerF(th, z) - skinT; // сердечнику — не меньше 2 линий
+  const ca = (u, z) => A.color(u, z) > 0 ? 1 : 0, cb = (u, z) => B.color(u, z) > 0 ? 3 : 2;
+  const skin = colorBand(sf, o, z0, z1, outerF, skinIn, [...A.levels, ...B.levels], ca, cb); skin.sep = 'skin'; // кожа режется и по Б — превью ночью
+  const core = colorBand(sf, o, z0, z1, skinIn, sf.inner, B.levels, cb); core.sep = 'core'; core.hide = true;   // в превью её цвет несёт кожа (tcB)
+  return [skin, core];
+}
 // ---------- Картины и материалы ----------
 const SCENES = { city: 'Ночной город', aurora: 'Северное сияние', agate: 'Агат', marble: 'Мрамор', wood: 'Дерево' };
 const SC_PAL = { city: ['#1b2240', '#0b0d14', '#2f3a6a', '#ffd27a'], aurora: ['#0f1b33', '#05080f', '#2e8f78', '#9af0c2'], agate: ['#f2ece4', '#7aa6b8', '#2d5d7a', '#c9a86a'],
@@ -2001,6 +2057,7 @@ function patternWall(sf, o, z0, z1, outerF, alignTop) {
   if (o.cpat === 'vortex') return vortexWall(sf, o, z0, z1, outerF);
   if (o.cpat === 'japan') return jpWall(sf, o, z0, z1, outerF);
   if (o.cpat === 'scene') return sceneWall(sf, o, z0, z1, outerF);
+  if (o.cpat === 'daynight') return dayNightWall(sf, o, z0, z1, outerF);
   const L = o.layerH || .2, R = o.shadeR, H = sf.H, mode = o.cpat, N = perlin((o.cpatSeed || 1) * 31 + 7);
   const n = Math.max(1, Math.round((z1 - z0) / L)), base = alignTop ? z1 - n * L : z0;
   const zs = Array.from({ length: n + 1 }, (_, k) => Math.min(z1, Math.max(z0, base + k * L)));
@@ -2488,7 +2545,7 @@ function seatedLamp(o, parts, preview, info, warn) {
 }
 // зазор до колбы: колба от низа (zb, в координатах абажура) вверх на длину лампы
 function bulbCheck(o, sf, sock, zb, warn) {
-  let worst = Infinity; const ins = o.insert ? INSERT.wall + INSERT.clear : 0;
+  let worst = Infinity; const ins = o.moire ? MOIRE.iw + (o.moireH ?? MOIRE.d) + INSERT.clear : o.insert ? INSERT.wall + INSERT.clear : 0; // муар: рёбра и вставка-решётка
   for (let z = Math.max(0, zb + 10); z < Math.min(sf.H, zb + sock.bulb.len); z += 2) {
     const zr = (z - zb) / sock.bulb.len, br = sock.bulb.r * Math.sqrt(Math.max(0, 1 - (2 * zr - 1) ** 2));
     worst = Math.min(worst, sf.valley(z) - o.wall - ins - br);
@@ -2612,7 +2669,7 @@ function lamp3mf(parts, o, colors, remap = {}) { // remap: слот → номе
   };
 }
 
-if (typeof module !== 'undefined') module.exports = { lavaField, SEAM, seamCut, couponDepth, CUTS, cutMask, perforate, RELIEF_PAL, natural, SCENES, SC_PAL, sceneField, JP, JP_PAL, jpField, jupiterField, vortexField, VIT, CPATS, KNIT_MOTIFS, TC_SLOT, patternWall, clusterTab, clusterT, ditherCells, COUPON, LIPS, layered, PRINTERS, DECOR, bandsFor, splitByMask, lamp3mf, partSlot, lampModel, fitTest, PEDESTALS, solidSlope, shadeSurface, insertSleeve, INSERT, SOCKETS, PROFILES, PATTERNS, SECTIONS, STEMS, BASES, LEGS, CURVES, BAY, bayonetFemale, bayonetPins, slottedTube, sweep };
+if (typeof module !== 'undefined') module.exports = { MOIRE, moireN, moireMask, lavaField, SEAM, seamCut, couponDepth, CUTS, cutMask, perforate, RELIEF_PAL, natural, SCENES, SC_PAL, sceneField, JP, JP_PAL, jpField, jupiterField, vortexField, VIT, CPATS, KNIT_MOTIFS, TC_SLOT, patternWall, clusterTab, clusterT, ditherCells, COUPON, LIPS, layered, PRINTERS, DECOR, bandsFor, splitByMask, lamp3mf, partSlot, lampModel, fitTest, PEDESTALS, solidSlope, shadeSurface, insertSleeve, INSERT, SOCKETS, PROFILES, PATTERNS, SECTIONS, STEMS, BASES, LEGS, CURVES, BAY, bayonetFemale, bayonetPins, slottedTube, sweep };
 
 </script>
 <script>
@@ -2627,7 +2684,7 @@ $('v-shape').innerHTML = Object.entries(groups).map(([g, list]) =>
   `<optgroup label="${g}">${list.map(([k, n]) => `<option value="${k}"${k === 'chochin' ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('');
 const fill = (id, obj, sel) => $(id).innerHTML = Object.entries(obj).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${Array.isArray(v) ? v[0] : v}</option>`).join('');
 fill('l-profA', PROFILES, 'cone'); fill('l-profB', PROFILES, 'tulip'); fill('l-patA', PATTERNS, 'waves'); fill('l-patB', PATTERNS, 'rings');
-fill('l-section', SECTIONS, 'round'); fill('l-cpat', { none: 'Нет', ...CPATS }, 'none'); fill('l-cut', { none: 'Нет', ...CUTS }, 'none'); fill('l-knit', KNIT_MOTIFS, 'star'); fill('l-vitP', VIT, 'mosaic'); fill('l-jp', JP, 'asanoha'); fill('l-sc', SCENES, 'city'); fill('l-lip', LIPS, 'none'); fill('b-section', SECTIONS, 'round'); fill('b-pat', PATTERNS, 'smooth'); fill('l-twistP', CURVES.twist, 'even'); fill('l-depthP', CURVES.depth, 'middle');
+fill('l-section', SECTIONS, 'round'); fill('l-cpat', { none: 'Нет', ...CPATS }, 'none'); fill('l-cut', { none: 'Нет', ...CUTS }, 'none'); fill('l-knit', KNIT_MOTIFS, 'star'); fill('l-vitP', VIT, 'mosaic'); fill('l-jp', JP, 'asanoha'); fill('l-jpB', JP, 'fuji'); fill('l-sc', SCENES, 'city'); fill('l-lip', LIPS, 'none'); fill('b-section', SECTIONS, 'round'); fill('b-pat', PATTERNS, 'smooth'); fill('l-twistP', CURVES.twist, 'even'); fill('l-depthP', CURVES.depth, 'middle');
 fill('l-ped', Object.fromEntries(Object.entries(PEDESTALS).map(([k, v]) => [k, v[0]])), 'column'); fill('l-stem', STEMS, 'sbend'); fill('l-base', BASES, 'pebbles'); fill('l-legShape', LEGS, 'bird');
 
 // --- готовые формы: значения тех же настроек, что ниже; картинки сняты с самой модели (build.py вставляет их из thumbs.json) ---
@@ -2898,11 +2955,12 @@ const loadDepth = () => edDepth.set(CURVES.depth[$('l-depthP').value][1]);
 function lampOpts() {
   const o = { draft: !!state.draft, wallMode: state.wallMode, support: state.support, kind: state.kind, socket: state.socket, shadeLock: state.lock, joint: state.joint,
     profile: edProfile.pts.map(p => p.slice()), twist: edTwist.pts.map(p => p.slice()), depth: edDepth.pts.map(p => p.slice()),
-    ped: $('l-ped').value, section: $('l-section').value, insert: $('l-insert').checked, fitTest: $('l-test').checked, blendTest: $('l-blendTest').checked, seam: $('l-seam').checked, lavaEven: $('l-lavaEven').checked, patA: $('l-patA').value, patB: $('l-patB').value, stem: $('l-stem').value, base: $('l-base').value, legShape: $('l-legShape').value, legT: 6 };
+    ped: $('l-ped').value, section: $('l-section').value, insert: $('l-insert').checked, moire: $('l-moire').checked && state.socket !== 'module', moireP: num('l-moireP'), moireD: num('l-moireD'), moireA: num('l-moireA'), fitTest: $('l-test').checked, blendTest: $('l-blendTest').checked, seam: $('l-seam').checked, lavaEven: $('l-lavaEven').checked, patA: $('l-patA').value, patB: $('l-patB').value, stem: $('l-stem').value, base: $('l-base').value, legShape: $('l-legShape').value, legT: 6 };
   for (const k of ['nA', 'nB', 'mix', 'amp', 'shadeR', 'shadeH', 'wall', 'stemH', 'stemR', 'stemBend', 'baseR', 'baseH', 'legN', 'legH', 'legSpread', 'legW', 'led', 'waist', 'waistZ', 'rim', 'hole', 'seat', 'seatH', 'floor', 'lava', 'lavaCells', 'lavaW', 'lavaVeins', 'lavaWarp', 'lavaSeed', 'stepD', 'stepK', 'stepSat', 'stepPure', 'layerH', 'dotK', 'gradK', 'topoS', 'topoH', 'vitS', 'vitW', 'lenD', 'lenS', 'jupB', 'jupT', 'vxR', 'vxA', 'vxK', 'jpS', 'lavaAngle', 'sides', 'secK', 'soft', 'folds', 'tiers', 'tierFlare', 'pedH', 'pedR', 'pedTop']) o[k] = num('l-' + k);
   for (const el of document.querySelectorAll('#g-lamp [data-sec]')) { const d = el.dataset.sec;
     el.hidden = o.section === 'round' || (d === 'poly' && o.section !== 'poly') || (d === 'soft' && !['poly', 'super'].includes(o.section)) || (d === 'n' && o.section === 'heart') || (d === 'k' && ['poly', 'heart'].includes(o.section)); }
   for (const el of document.querySelectorAll('#g-lamp [data-tiers]')) el.hidden = !(o.tiers > 0);
+  for (const el of document.querySelectorAll('#g-lamp [data-moire]')) el.hidden = !o.moire;
   $('l-sides').previousElementSibling.firstChild.textContent = ({ poly: 'Граней', star: 'Лучей', flower: 'Лепестков', gear: 'Зубцов', cloud: 'Облачков', super: 'Лучей' }[o.section] || 'Граней') + ' ';
   $('l-secK').previousElementSibling.firstChild.textContent = (o.section === 'super' ? 'Округлость лучей' : 'Глубина лучей') + ' ';
   $('l-soft').previousElementSibling.firstChild.textContent = (o.section === 'super' ? 'Выпуклость' : 'Выпуклость граней') + ' ';
@@ -2912,7 +2970,7 @@ function lampOpts() {
   const lum = h => { const c = new THREE.Color(h); return .2126 * c.r + .7152 * c.g + .0722 * c.b; }, [, csI, clI] = colorsFor('lamp');
   o.lavaInside = state.lavaInside === 'auto' ? (lum(csI) >= lum(clI) ? 'shade' : 'lava') : state.lavaInside; o.lavaBlend = state.lavaBlend; o.printer = state.printer; o.stepMode = state.stepMode; o.cellW = num('l-dotK') * state.nozzle; o.colorDepth = state.depthN; o.dotKind = state.dotKind; o.nozzle = state.nozzle; // точка растра — несколько линий сопла o.lip = $('l-lip').value; o.exactD = $('l-exactD').checked;
   o.lavaOn = $('l-lavaOn').checked;
-  o.cpat = $('l-cpat').value === 'none' ? null : $('l-cpat').value; o.cpatSeed = state.cpatSeed; o.gradN = state.gradN; o.knit = $('l-knit').value; o.vitP = $('l-vitP').value; o.jp = $('l-jp').value; o.jpFull = $('l-jpFull').checked; o.sc = $('l-sc').value;
+  o.cpat = $('l-cpat').value === 'none' ? null : $('l-cpat').value; o.cpatSeed = state.cpatSeed; o.gradN = state.gradN; o.knit = $('l-knit').value; o.vitP = $('l-vitP').value; o.jp = $('l-jp').value; o.jpB = $('l-jpB').value; o.jpFull = $('l-jpFull').checked; o.sc = $('l-sc').value;
   for (const k of ['gradK', 'topoS', 'topoH', 'vitS', 'vitW', 'lenD', 'lenS', 'jupB', 'jupT', 'vxR', 'vxA', 'vxK', 'jpS', 'valT']) o[k] = num('l-' + k);
   o.jupS = state.jupS; o.vxN = state.vxN;
   o.cut = $('l-cut').value === 'none' ? null : $('l-cut').value; for (const k of ['cutW', 'cutS', 'cutN', 'cutM']) o[k] = num('l-' + k);
@@ -3006,6 +3064,7 @@ function geom(shells, light, reach, colors, thick = [1, 1]) {
     // ночью каждый пластик светит своим цветом (цвет вершины × свет), толще стенка — тусклее: thick = [корка, лава]
     glow[i] = Math.min(2.2, (reach / Math.max(d, 1)) ** 2) * (mask ? thick[0] + (thick[1] - thick[0]) * Math.min(1, mask[i] * 1.3) : 1);
   }
+  if (light) { let o = 0; for (const s of shells) { if (s.trans) for (let i = 0; i < s.trans.length; i++) glow[o + i] *= s.trans[i]; o += s.v.length / 3; } } // муар: свет сквозь рёбра и вставку
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
   if (mask && colors) g.setAttribute('lava', new THREE.BufferAttribute(mask, 1)); // цвет выбирает шейдер: граница ровно по 0.45, как в 3MF
   if (mask && colors) { const pu = new Float32Array(nv / 3); let o = 0; for (const s of shells) { if (s.mural) pu.set(s.mural.pure, o); o += s.v.length / 3; }
@@ -3028,6 +3087,7 @@ const CP_PAL = {
   japan: { auto: ['Как на эскизе', null], indigo: ['Индиго', ['#f4efe6', '#1f3a5f', '#8fa9c4', '#c9a24a']], lacquer: ['Красный лак', ['#1a1a1a', '#b33a2e', '#e9dcc5', '#d9a64a']],
     sakura: ['Сакура', ['#2b1d2e', '#e8a7b8', '#f6d3dc', '#d9a64a']], japandi: ['Японди', ['#efe8dc', '#8a7560', '#3f5b4b', '#c9a86a']] },
   scene: { auto: ['Как на эскизе', null], indigo: ['Индиго', ['#f4efe6', '#1f3a5f', '#8fa9c4', '#c9a24a']], warm: ['Тёплая', ['#f3e9d6', '#8a4a2a', '#d98c3f', '#f6c46a']], mono: ['Графит', ['#f2f0ec', '#2b2b2b', '#8a8a8a', '#c9c9c9']] },
+  daynight: { hidden: ['Скрытый рисунок', ['#f4efe6', '#d9c7a1', '#f4efe6', '#1c2240']], two: ['Два рисунка', ['#f4efe6', '#b4673a', '#f0d6a8', '#2b2b2b']], gold: ['Золото / ночь', ['#efe6d2', '#c9a24a', '#efe6d2', '#3a2a20']] },
   lenti: { lavasea: ['Лава / море', ['#f1ece2', '#e05a1a', '#e6f0f2', '#1f6f9a']], daynight: ['День / ночь', ['#f7e9c8', '#e0a030', '#1c2240', '#8fa6d8']] },
 };
 const CP_HINT = {
@@ -3040,6 +3100,7 @@ const CP_HINT = {
   vortex: 'Чёрный центр, раскалённый диск со спиральными рукавами (горячее к центру), вокруг — космос (цвет 1). Ночью светится диск. «Другой рисунок» — другие завихрения.',
   japan: 'Традиционные японские узоры и картины по кругу абажура — векторные, края гладкие. «Масштаб» — крупнее/мельче (линии не тоньше 1.2 мм). «Цвет насквозь» — витраж (асаноха, сиппо, кикко — как кумико). У картин (Фудзи, Кои, Луна) есть верх и низ — форма без закрутки.',
   scene: 'Картины и материалы: ночной город (ночью горят окна), северное сияние над лесом, агат, мрамор, дерево. Границы цветов гладкие. «Другой рисунок» — другой город/камень/древесина.',
+  daynight: 'Чередование периметров: наружная линия стенки (её толщина — «Глубина цвета») — рисунок «днём» цветами 1–2, вся остальная стенка — рисунок «ночью» цветами 3–4. Днём видно в основном наружный рисунок, при включённом свете тёмный цвет 4 проступает изнутри. Цвета 1 и 3 одинаковые — пластик один. Превью ночью показывает просвет; толщина стенки — от 1.2 мм.',
   lenti: 'Вертикальные зубцы: одна грань каждого — рисунок А (цвета 1–2), другая — рисунок Б (цвета 3–4). Обходишь лампу — рисунок меняется. Сначала пробник: шаг и глубину зубцов лучше проверить.',
 };
 function applyPalette() { const m = $('l-cpat').value, p = CP_PAL[m] && CP_PAL[m][$('l-pal').value]; if (!p) return;
@@ -3115,6 +3176,7 @@ function showModel({ body, shade, lamp: bulb = [], light, H }) {
     let nt = 0; for (const s of tcSh) nt += s.t.length; const pos = new Float32Array(nt * 3), col = new Float32Array(nt * 3); let o = 0; const c = new THREE.Color();
     for (const s of tcSh) for (let q = 0; q < s.t.length / 3; q++) {
       if (s.tcs) { const p = s.tcs[q], i = Math.min(P - 2, Math.floor(p)); c.copy(pal[i]).lerp(pal[i + 1], p - i); } else c.copy(pal[s.tc[q]]);
+      if (s.tcB && night && !dark) c.multiply(pal[s.tcB[q]]); // день/ночь: ночью свет идёт сквозь кожу и сердечник — цвета перемножаются
       for (let m = 0; m < 3; m++) { const v = s.t[3 * q + m] * 3; pos.set([s.v[v], s.v[v + 1], s.v[v + 2]], o); col.set([c.r, c.g, c.b], o); o += 3; } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, side: THREE.DoubleSide, emissive: night && !dark ? lc.clone() : 0x000000, emissiveIntensity: night && !dark ? .9 : 0 });
@@ -3249,7 +3311,7 @@ const fmt = { 'k-cell': mm, 'k-W': mm, 'k-HP': mm, 'k-line': v => (+v).toFixed(1
   'l-stemH': mm, 'l-stemR': v => 2 * v + ' мм', 'l-stemBend': mm, 'l-baseR': v => 2 * v + ' мм', 'l-baseH': mm, 'l-legN': v => v, 'l-legH': mm, 'l-legSpread': v => 2 * v + ' мм', 'l-legW': v => (+v).toFixed(1) + ' мм',
   'b-sides': v => v, 'b-secK': pct, 'b-soft': pct, 'b-folds': v => +v ? v : 'нет', 'b-tiers': v => +v ? v : 'нет', 'b-tierFlare': pct, 'b-n': v => v, 'b-amp': pct,
   'l-pedH': mm, 'l-pedR': v => 2 * v + ' мм', 'l-pedTop': pct, 'l-sides': v => v, 'l-secK': pct, 'l-soft': pct, 'l-folds': v => +v ? v : 'нет', 'l-tiers': v => +v ? v : 'нет', 'l-tierFlare': pct,
-  'l-lava': v => +v ? v + ' мм' : 'вровень с абажуром', 'l-lavaAngle': v => v + '°', 'l-lavaCells': v => v, 'l-lavaW': mm, 'l-lavaVeins': pct, 'l-stepD': v => (+v).toFixed(2) + ' мм', 'l-stepK': pct, 'l-stepSat': pct, 'l-stepPure': v => +v ? Math.round(v * 100) + '%' : 'выкл.', 'l-gradK': pct, 'l-topoS': v => v + ' мм', 'l-topoH': v => (+v).toFixed(1) + ' мм', 'l-vitS': v => v + ' мм', 'l-vitW': v => (+v).toFixed(1) + ' мм', 'l-lenD': v => (+v).toFixed(1) + ' мм', 'l-lenS': v => v + ' мм', 'l-jupB': v => v, 'l-jupT': pct, 'l-vxR': v => 'Ø' + 2 * v + ' мм', 'l-vxA': v => v, 'l-vxK': v => (+v).toFixed(1), 'l-jpS': v => '×' + (+v).toFixed(2), 'l-valT': v => (+v).toFixed(2), 'l-cutW': v => (+v).toFixed(1) + ' мм', 'l-cutS': v => '×' + (+v).toFixed(2), 'l-cutN': v => +v ? v : 'авто', 'l-cutM': v => v + ' мм', 'l-dotK': v => v + ` (${(v * state.nozzle).toFixed(1)} мм)`, 'l-layerH': v => (+v).toFixed(2) + ' мм', 'l-lavaWarp': pct,
+  'l-lava': v => +v ? v + ' мм' : 'вровень с абажуром', 'l-lavaAngle': v => v + '°', 'l-lavaCells': v => v, 'l-lavaW': mm, 'l-lavaVeins': pct, 'l-stepD': v => (+v).toFixed(2) + ' мм', 'l-stepK': pct, 'l-stepSat': pct, 'l-stepPure': v => +v ? Math.round(v * 100) + '%' : 'выкл.', 'l-gradK': pct, 'l-topoS': v => v + ' мм', 'l-topoH': v => (+v).toFixed(1) + ' мм', 'l-vitS': v => v + ' мм', 'l-vitW': v => (+v).toFixed(1) + ' мм', 'l-lenD': v => (+v).toFixed(1) + ' мм', 'l-lenS': v => v + ' мм', 'l-jupB': v => v, 'l-jupT': pct, 'l-vxR': v => 'Ø' + 2 * v + ' мм', 'l-vxA': v => v, 'l-vxK': v => (+v).toFixed(1), 'l-jpS': v => '×' + (+v).toFixed(2), 'l-valT': v => (+v).toFixed(2), 'l-cutW': v => (+v).toFixed(1) + ' мм', 'l-cutS': v => '×' + (+v).toFixed(2), 'l-cutN': v => +v ? v : 'авто', 'l-cutM': v => v + ' мм', 'l-dotK': v => v + ` (${(v * state.nozzle).toFixed(1)} мм)`, 'l-layerH': v => (+v).toFixed(2) + ' мм', 'l-moireP': v => (+v).toFixed(1) + ' мм', 'l-moireD': v => (+v > 0 ? '+' : '') + v, 'l-moireA': v => v + '°', 'l-lavaWarp': pct,
   'v-cracks': v => v, 'v-kh': pct, 'v-kw': pct, 'v-wall': v => (+v).toFixed(1) + ' мм', 'v-ridge': v => (+v).toFixed(1) + ' мм', 'c-temp': v => v + ' K' };
 const num = id => +$(id).value;
 let result = null, timer = 0;
@@ -3264,7 +3326,7 @@ function stepSummaries(o, r) {
   $('sum-4').textContent = o.support === 'stem' ? `${STEMS[o.stem]} + ${o.base === 'custom' ? (pressed('b-gallery') || 'своё основание') : BASES[o.base].toLowerCase()}`
     : o.support === 'pedestal' ? (o.ped === 'custom' ? (pressed('b-gallery') || 'своё основание') : PEDESTALS[o.ped][0]) : `ножки: ${LEGS[o.legShape].toLowerCase()}, ${o.legN} шт.`;
   const n = Object.entries(r.parts).reduce((a, [k]) => a + (k === 'leg' ? o.legN : 1), 0);
-  $('sum-5').textContent = `${n} ${n < 5 ? 'детали' : 'деталей'}` + (o.insert ? ' · вставка' : '') + (o.fitTest ? ' · пробник' : '') + (r.parts.sample ? ' · пробник лавы' : '');
+  $('sum-5').textContent = `${n} ${n < 5 ? 'детали' : 'деталей'}` + (o.moire ? ' · муар' : o.insert ? ' · вставка' : '') + (o.fitTest ? ' · пробник' : '') + (r.parts.sample ? ' · пробник лавы' : '');
 }
 const PRINT = { coupon: 'пробник выступа (6 стаканчиков)', saucer: 'поддон', sample: 'пробник лавы (кольцо)', ring: 'кольцо подставки', test: 'пробник посадок', insert: 'цветная вставка', shade: 'абажур', adapter: 'переходник замка', stem: 'стойка', base: 'основание', hub: 'ступица', leg: 'ножка' };
 
@@ -3404,7 +3466,7 @@ for (const id of Object.keys(fmt)) {
 for (const id of ['l-lip', 'v-shape', 'b-section', 'b-pat', 'l-ped', 'l-section', 'l-patA', 'l-patB', 'l-stem', 'l-base', 'l-legShape']) $(id).addEventListener('change', schedule);
 for (const id of ['l-profA', 'l-profB']) $(id).addEventListener('change', () => { loadProfile(); schedule(); });
 $('l-twistP').addEventListener('change', () => { loadTwist(); schedule(); });
-$('l-insert').addEventListener('change', schedule); $('l-lavaOn').addEventListener('change', () => { syncPickers(); schedule(); }); $('l-test').addEventListener('change', schedule); $('l-seam').addEventListener('change', schedule); $('l-lavaEven').addEventListener('change', schedule); $('v-slice').addEventListener('change', schedule); $('l-exactD').addEventListener('change', schedule); $('l-blendTest').addEventListener('change', schedule);
+$('l-insert').addEventListener('change', schedule); $('l-moire').addEventListener('change', schedule); $('l-lavaOn').addEventListener('change', () => { syncPickers(); schedule(); }); $('l-test').addEventListener('change', schedule); $('l-seam').addEventListener('change', schedule); $('l-lavaEven').addEventListener('change', schedule); $('v-slice').addEventListener('change', schedule); $('l-exactD').addEventListener('change', schedule); $('l-blendTest').addEventListener('change', schedule);
 $('l-depthP').addEventListener('change', () => { loadDepth(); schedule(); });
 for (const [id, i] of [['c-body', 0], ['c-shade', 1], ['c-lava', 2], ['c-c3', 3], ['c-c4', 4]]) $(id).addEventListener('input', e => { const c = colorsFor(state.mode).slice(); c[i] = e.target.value; state.colors[state.mode] = c; schedule(); });
 $('c-light').addEventListener('input', e => { state.lightColor = e.target.value; $('o-c-temp').textContent = 'свой цвет'; schedule(); });
@@ -3440,7 +3502,7 @@ seg('l-vxN', v => { state.vxN = +v; build(); });
 $('l-cpat').addEventListener('change', () => { fillPal(); applyPalette(); fitted = ''; schedule(); });
 $('l-patA').addEventListener('change', () => { if ($('l-cpat').value === 'relief' && $('l-pal').value === 'auto') applyPalette(); }); // палитра «как на эскизе» — под фактуру
 $('l-pal').addEventListener('change', () => { applyPalette(); schedule(); });
-$('l-knit').addEventListener('change', schedule); $('l-vitP').addEventListener('change', schedule); for (const id of ['l-jp', 'l-sc']) $(id).addEventListener('change', () => { if ($('l-pal').value === 'auto') applyPalette(); fitted = ''; schedule(); }); $('l-jpFull').addEventListener('change', schedule);
+$('l-knit').addEventListener('change', schedule); $('l-vitP').addEventListener('change', schedule); for (const id of ['l-jp', 'l-jpB', 'l-sc']) $(id).addEventListener('change', () => { if ($('l-pal').value === 'auto') applyPalette(); fitted = ''; schedule(); }); $('l-jpFull').addEventListener('change', schedule);
 $('l-cpNew').addEventListener('click', () => { state.cpatSeed++; build(); });
 $('l-cutNew').addEventListener('click', () => { state.cpatSeed++; build(); }); $('l-cut').addEventListener('change', schedule);
 seg('l-dotKind', v => { state.dotKind = v; build(); });
