@@ -2459,7 +2459,7 @@ function decorModel(o, parts, preview, info, warn) {
 // мастер — изделие целиком (сплошное), дно и стенка опалубки (силикон заливают вокруг мастера, стоящего кромкой вниз),
 // вкладыш — он даёт полость изделия: опускается в залитый бетон и ложится фланцем на край формы.
 // gap — силикон вокруг мастера сбоку и над ним, wall — стенка изделия, floor — его дно, draft — уклон вкладыша.
-const CAST = { gap: 10, top: 8, plate: 4, tube: 2.4, fit: .3, wall: 10, floor: 12, draft: 2, flange: 4, rho: { concrete: 2.2, gypsum: 1.6, silicone: 1.15 },
+const CAST = { gap: 12, top: 10, plate: 4, tube: 2.4, fit: .3, wall: 10, floor: 12, draft: 2, rho: { concrete: 2.2, gypsum: 1.6, silicone: 1.15 },
   // замок опалубки без пластилина: у стенки — «нога» foot×footH с пазом снизу (ширина gw, глубина gd), на дне — гребень в этот паз
   // (зазор cl с каждой стороны); ногу и дно стягивают 4 скобы-зажима с натягом squeeze. Силикону остаётся щель 0.15 мм с двумя поворотами.
   foot: 8, footH: 4, gw: 2, gd: 3, cl: .15, squeeze: .2, clipT: 3, clipW: 12 };
@@ -2469,17 +2469,22 @@ function castKit(o, parts, preview, info, warn) {
   let R = 0; for (let i = 0; i <= 60; i++) R = Math.max(R, rMax(H * i / 60));
   const Rp = R + C.gap;
   // мастер в опалубке стоит кромкой вниз; печатается как есть — дном на стол (кромка — гладкий торец, к дну опалубки клеится им)
-  const master = revolve(sf.outer, null, 0, H, NT, NZ, sf.phase);
+  // мастер = изделие + поясок 1 мм над кромкой (уходит в гнездо дна — лицо силикона вровень с ногой опалубки);
+  // у кашпо в дне гнездо Ø10×4: в форме вырастет силиконовый штырь — на него садится трубка вкладыша (дренаж + центровка)
+  const planter = o.kind === 'planter', DR = { r: 5, h: 4, pin: 7, gap: .2 }, phH = sf.phase ? () => sf.phase(H) : null;
+  const master = [...(planter ? [revolve(sf.outer, () => DR.r, 0, DR.h, NT, 3, sf.phase), revolve(sf.outer, null, DR.h, H, NT, NZ, sf.phase)] : [revolve(sf.outer, null, 0, H, NT, NZ, sf.phase)]),
+    revolve(th => sf.outer(th, H), null, H, H + 1, NT, 2, phH)];
   // печать мастера: дном или кромкой вниз — где меньше нависание (сплошное тело: опасно только расширение кверху)
   const ovUp = overhang(sf.outer, H, 0, H, o.draft, 1), ovDown = overhang(sf.outer, H, 0, H, o.draft, -1), flip = ovDown + 3 < ovUp;
   // поднутрение: отливка выходит из силикона через горловину (кромку); где изделие шире кромки по тому же лучу — силикон растягивается
   let under = 0; for (let j = 0; j < 240; j++) { const th = TAU * j / 240, rim = sf.outer(th, H); for (let i = 0; i <= 60; i++) under = Math.max(under, sf.outer(th, H * i / 60) - rim); }
-  // дно опалубки: диск и бортик 1 мм с гнездом по контуру кромки — мастер встаёт ровно по центру
-  // стенка: внутри Ø2·Rp, внизу нога с пазом (печатается стоя, свод паза — мостик 2 мм); дно: диск, гребень в паз, гнездо под кромку мастера
-  const Ro = Rp + C.foot, g0 = Rp + (C.foot - C.gw) / 2, g1 = g0 + C.gw, Hw = H + C.top + 3;
+  // стенка: внутри Ø2·Rp, внизу нога с пазом (печатается стоя, свод паза — мостик 2 мм); дно: диск, гребень в паз,
+  // гнездо 1 мм под поясок мастера (не бортик: иначе лицо силикона ниже ноги и под фланцем вкладыша вытечет бетон)
+  // высота стенки = силикон до края: после переворота дно формы лежит на столе вровень со стенкой, а не висит
+  const Ro = Rp + C.foot, g0 = Rp + (C.foot - C.gw) / 2, g1 = g0 + C.gw, Hw = H + C.top;
   const tubeSh = [revolve(() => Rp + C.tube, () => Rp, 0, Hw, 180, 2), revolve(() => g0, () => Rp, 0, C.footH, 180, 2), revolve(() => Ro, () => g1, 0, C.footH, 180, 2), revolve(() => g1, () => g0, C.gd, C.footH, 180, 2)];
-  const plate = [revolve(() => Ro, null, 0, C.plate, 180, 2), revolve(() => g1 - C.cl, () => g0 + C.cl, C.plate, C.plate + C.gd - .3, 180, 2),
-    revolve(() => Rp - C.cl, th => sf.outer(th, H) + C.fit, C.plate, C.plate + 1, NT, 2, sf.phase ? () => sf.phase(H) : null)];
+  const plate = [revolve(() => Ro, null, 0, C.plate - 1, 180, 2), revolve(() => Ro, th => sf.outer(th, H) + C.fit, C.plate - 1, C.plate, NT, 2, phH),
+    revolve(() => g1 - C.cl, () => g0 + C.cl, C.plate, C.plate + C.gd - .3, 180, 2)];
   // скоба: П-образная, зев = дно + нога − натяг; печатается плашмя
   const G = C.plate + C.footH - C.squeeze, Lc = C.foot - 1, t = C.clipT;
   const clip = extrude([{ outer: toPath([[0, 0], [Lc + t, 0], [Lc + t, G + 2 * t], [0, G + 2 * t], [0, G + t], [Lc, G + t], [Lc, t], [0, t]]), holes: [] }], 0, C.clipW);
@@ -2493,20 +2498,25 @@ function castKit(o, parts, preview, info, warn) {
   let coreBody, warnCore = '';
   if (candle) coreBody = revolve(() => TEA.r + .5, null, H - TEA.h - 2, H, 96, 2);              // подсвечник: гнездо под свечу-таблетку
   else { coreBody = revolve((th, z) => rcAt(z), null, fl, H, 180, NR + 1);
+    // кашпо: полая трубка до дна формы — надевается на силиконовый штырь, в отливке остаётся дренаж Ø14
+    if (planter) coreBody = [coreBody, revolve(() => DR.pin, () => DR.r + DR.gap, 0, fl + 1, 96, 2)];
     if (rcAt(fl) < 8) warnCore = 'Полость у дна уже 16 мм: форма слишком узкая внизу для стенки ' + wall + ' мм — вкладыш получился бы тонким. Уменьшите стенку изделия или расширьте низ.'; }
-  // фланец на краю формы: ложится на силикон вокруг полости, 4 окна — видно бетон и выходит воздух
-  const fr = Rp - 2, wr = (Math.max(rcAt(H), TEA.r) + fr) / 2, hr = Math.max(2, Math.min(8, (fr - Math.max(rcAt(H), TEA.r)) / 2 - 2));
+  // фланец во всю опалубку, толщиной с дно: ложится на лицо силикона и ногу, теми же 4 скобами стягивается с ногой — вкладыш не всплывёт;
+  // 4 окна над кольцом бетона (между вкладышем и кромкой): видно, что бетон дошёл, выходит воздух и лишний бетон
+  const rimMin = Math.min(...Array.from({ length: 240 }, (_, j) => sf.outer(TAU * j / 240, H))), rTop = candle ? TEA.r + .5 : rcAt(H);
+  const wr = (rimMin + rTop) / 2, hr = Math.max(1.5, Math.min(8, (rimMin - rTop) / 2 - 1));
   const holes = [0, 1, 2, 3].map(k => ngon(24, hr, 0).reverse().map(p => ({ X: p.X + Math.round(wr * cos(k * TAU / 4 + TAU / 8) * SC), Y: p.Y + Math.round(wr * sin(k * TAU / 4 + TAU / 8) * SC) })));
-  const flange = extrude([{ outer: ngon(120, fr, 0), holes }], H, C.flange);
+  const flange = extrude([{ outer: ngon(180, Ro, 0), holes }], H, C.plate);
+  coreBody = [].concat(coreBody);
   // вкладыш печатается фланцем на стол — переворачиваем
-  const core = at([coreBody, ...flange], [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, H + C.flange]]);
-  parts.master = flip ? at([master], [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, H]]) : [master]; parts.plate = plate; parts.tube = tubeSh; parts.clip = clip; parts.core = core;
+  const core = at([...coreBody, ...flange], [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, H + C.plate]]);
+  parts.master = flip ? at(master, [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, H + 1]]) : master; parts.plate = plate; parts.tube = tubeSh; parts.clip = clip; parts.core = core;
   // объёмы: силикон = коробка над дном − мастер; изделие = мастер − полость
-  const vM = shellVolume(master) / 1000, vCore = shellVolume(coreBody) / 1000, vSil = (Math.PI * Rp * Rp * (H + C.top)) / 1000 - vM;
-  info.cast = { sil: vSil, part: vM - vCore, R: Ro, Ht, H, wall, floor: candle ? H - TEA.h - 2 : fl, flip, under, rim: Math.min(...Array.from({ length: 240 }, (_, j) => sf.outer(TAU * j / 240, H))) };
+  const vol = a => a.reduce((t, x) => t + shellVolume(x), 0) / 1000, vM = vol(master), vCore = vol(coreBody), vSil = (Math.PI * Rp * Rp * (H + C.top)) / 1000 - vM;
+  info.cast = { sil: vSil, part: vM - vCore, R: Ro, Ht, H, wall, floor: candle ? H - TEA.h - 2 : fl, flip, under, rim: rimMin, drain: planter ? 2 * DR.pin : 0 };
   const d = 2 * Rp + 30;
-  preview.body = [...at(plate, T(-d, 0, 0)), ...at([master], [[1, 0, 0, -d], [0, -1, 0, 0], [0, 0, -1, H + C.plate]]), ...at(core, T(d, 0, 0)), ...at(clip, T(-d - Ro - 25, -40, 0))];
-  preview.shade = [master]; preview.light = null;
+  preview.body = [...at(plate, T(-d, 0, 0)), ...at(master, [[1, 0, 0, -d], [0, -1, 0, 0], [0, 0, -1, H + C.plate]]), ...at(core, T(d, 0, 0)), ...at(clip, T(-d - Ro - 25, -40, 0))];
+  preview.shade = master; preview.light = null;
   info.height = H; info.width = 2 * R; info.slope = Math.min(ovUp, ovDown); info.anchors = { shade: [0, 0, 0], H };
   if (under > Math.max(3, .12 * info.cast.rim)) warn.push(`Поднутрение ${under.toFixed(0)} мм: изделие шире горловины формы — отливку придётся вынимать, растягивая силикон. ` +
     'Сделайте форму у кромки шире или стенку силикона толще; если не выходит — надрежьте форму сбоку зигзагом («на замок») и стягивайте резинками при заливке.');
@@ -3475,14 +3485,17 @@ function build() {
           <dt>Опалубка</dt><dd>Ø${(2 * k.R).toFixed(0)} × ${k.Ht.toFixed(0)} мм</dd>
           <dt>Мастер</dt><dd>печатать ${k.flip ? 'кромкой' : 'дном'} вниз, нависание ${r.info.slope.toFixed(0)}° (до 45° без поддержек)</dd>
           <dt>Поднутрение</dt><dd>${k.under < .5 ? 'нет — отливка выходит свободно' : k.under.toFixed(1) + ' мм (шире горловины — силикон растягивается)'}</dd>
-          <dt>Вкладыш</dt><dd>уклон 2°, выходит вверх</dd>` + estimate(c);
+          <dt>Вкладыш</dt><dd>уклон 2°, выходит вверх, прижат зажимами${k.drain ? `; дренаж Ø${k.drain}` : ''}</dd>` + estimate(c);
         $('parts').innerHTML = Object.keys(r.parts).map(q => `<tr><td>${PRINT[q][0].toUpperCase() + PRINT[q].slice(1)}</td><td>× ${q === 'clip' ? 4 : 1}</td></tr>`).join('');
         setWarn(r.warn.slice());
-        $('howto').textContent = 'Мастер — дном на стол, заполнение 10–15%; рельеф зашкурить, загрунтовать, покрыть лаком — силикон повторит каждую линию слоя. ' +
-          'Дно опалубки — на стол, стенка — стоя (нога вниз), зажимы — плашмя, вкладыш — фланцем на стол. Форма: мастер кромкой вниз в гнездо дна (капля клея), надеть стенку гребнем в паз, надвинуть 4 зажима — пластилин не нужен (для жидкого силикона можно провести по стыку снаружи термоклеем), ' +
-          'мастер покрыть разделителем, залить силикон (платиновый, 15–25 по Шору A) тонкой струйкой в угол до уровня 8 мм над мастером. ' +
-          'Отливка: форму перевернуть, залить бетон или гипс почти до края, вкладыш со смазкой вдавить до фланца, постучать по форме — выйдет воздух. ' +
-          (o.kind === 'planter' ? 'Дренажное отверстие сверлится в готовом кашпо (или вклеить во вкладыш трубку).' : o.kind === 'candle' ? 'Гнездо под LED-свечу-таблетку Ø38.' : 'Для живых цветов — колба внутрь или пропитка изнутри.');
+        $('howto').textContent = `Мастер — ${k.flip ? 'кромкой' : 'дном'} на стол, заполнение 10–15%; зашкурить, загрунтовать, покрыть лаком — силикон повторит каждую линию слоя и будет за неё цепляться. ` +
+          'Дно опалубки — на стол, стенка — стоя (нога вниз), зажимы — плашмя, вкладыш — фланцем на стол, плотно: 4 стенки, заполнение от 30%. ' +
+          'Форма: поясок мастера — в гнездо дна (капля клея), надеть стенку гребнем в паз, надвинуть 4 зажима — пластилин не нужен (для жидкого силикона стык снаружи можно пройти термоклеем). ' +
+          'Мастер и опалубку покрыть разделителем, залить силикон (платиновый, 15–25 по Шору A) тонкой струйкой в угол до самого края стенки. ' +
+          'После отверждения снять дно, мастер вынуть, силикон оставить в стенке — она держит форму при отливке. ' +
+          'Отливка: форму перевернуть (нога вверх), смазать, залить бетон или гипс почти до края, постучать — выйдет воздух; смазанный вкладыш вдавить до фланца' +
+          (o.kind === 'planter' ? ' — его трубка садится на штырь в дне формы' : '') + ', фланец стянуть с ногой теми же 4 зажимами — вкладыш не всплывёт. В окна фланца видно, что бетон дошёл. ' +
+          (o.kind === 'planter' ? `Дренажное отверстие Ø${k.drain} получается само.` : o.kind === 'candle' ? 'Гнездо под LED-свечу-таблетку Ø38.' : 'Для живых цветов — колба внутрь или пропитка изнутри.');
         $('status').textContent = `Модель готова за ${Math.round(performance.now() - t0)} мс.`; return;
       }
       if (DECOR[o.kind]) { // ваза, кашпо, подсвечник
