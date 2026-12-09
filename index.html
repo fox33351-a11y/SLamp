@@ -1674,6 +1674,8 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
     // каждый отрезок смотрим в S точках: если рисунок там не прямая (отклонение > 0.08) или переходит через 0.5 —
     // добавляем эти точки и точные узлы на границе.
     const ph = sf.phase ? sf.phase(zc) : 0, ths = [], S = 6;
+    // форма тоже: узкий желобок ребра («Шар в рёбрах») уже шага — без узлов на его дне кольцо шло бы хордой поперёк
+    const rr = t => [outerF(t + ph, zc), sf.inner(t + ph, zc)];
     for (let j = 0, c0 = cZ(ph); j < NT; j++) { const t0 = TAU * j / NT, h = TAU / NT / S, c1 = cZ(t0 + S * h + ph), sub = []; let fine = false; ths.push(t0);
       for (let s = 1, ca = c0; s <= S; s++) { const ta = t0 + (s - 1) * h, tb = t0 + s * h, cb = s < S ? cZ(tb + ph) : c1;
         if (s < S && Math.abs(cb - (c0 + (c1 - c0) * s / S)) > .08) fine = true;
@@ -1681,6 +1683,13 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
           const tc = (lo + hi) / 2; if (tc - ta > 1e-6 && tb - tc > 1e-6) sub.push(tc); }
         if (s < S) sub.push(tb); ca = cb; }
       if (fine) ths.push(...sub); c0 = c1; }
+    // где хорда между узлами отходит от формы больше 0.05 мм (дно желобка, гребень) — делим отрезок пополам, до 8 раз
+    const thf = []; let ra = rr(ths[0]);
+    for (let j = 0; j < ths.length; j++) { const ta = ths[j], tb = j + 1 < ths.length ? ths[j + 1] : TAU, rb = rr(tb % TAU);
+      const split = (t0, t1, r0, r1, dep) => { const tm = (t0 + t1) / 2, rm = rr(tm);
+        if (dep < 8 && rm.some((v, m) => Math.abs(v - (r0[m] + r1[m]) / 2) > .05)) { split(t0, tm, r0, rm, dep + 1); thf.push(tm); split(tm, t1, rm, r1, dep + 1); } };
+      thf.push(ta); split(ta, tb, ra, rb, 0); ra = rb; }
+    ths.length = 0; ths.push(...thf);
     const ring = revolve((th) => outerF(th, zc) + off(th), (th) => sf.inner(th, zc), a, b, NT, 2, sf.phase ? () => ph : null, null, ths);
     const g = new Float32Array(ring.v.length / 3); for (let i = 0; i < g.length; i++) g[i] = gAt(Math.atan2(ring.v[3 * i + 1], ring.v[3 * i]));
     ring.g = g; ring.ring = true; out.push(ring);
@@ -3749,14 +3758,17 @@ async function saveBlob(blob, name, btn, what) {
 }
 // Свой zip на встроенном сжатии браузера: JSZip жмёт кусками по таймеру, и во фоновой вкладке это минуты.
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
-const crc32 = d => { let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
-async function deflateRaw(d) { return new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); }
-const joinBytes = bs => { const out = new Uint8Array(bs.reduce((s, b) => s + b.length, 0)); let o = 0; for (const b of bs) { out.set(b, o); o += b.length; } return out; };
+const crcRun = (d, c) => { for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); return c; }, crc32 = d => (crcRun(d, 0xFFFFFFFF) ^ 0xFFFFFFFF) >>> 0;
+async function deflateRaw(d) { return new Uint8Array(await new Response(new Blob(Array.isArray(d) ? d : [d]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); }
 async function makeZip(files) { // files: [[имя, Uint8Array|string, сжимать?]]
   const enc = new TextEncoder(), parts = [], central = []; let off = 0;
   for (const [name, raw, pack] of files) {
-    const data = typeof raw === 'string' ? enc.encode(raw) : Array.isArray(raw) ? joinBytes(raw.map(x => enc.encode(x))) : raw, nm = enc.encode(name), crc = crc32(data);
-    const body = pack && typeof CompressionStream !== 'undefined' ? await deflateRaw(data) : data, method = body === data ? 0 : 8;
+    let data, crc, body; const nm = enc.encode(name);
+    if (Array.isArray(raw)) { // огромная модель кусками: CRC и сжатие по кускам, без одного массива на сотни МБ
+      let c = 0xFFFFFFFF, n = 0; const bl = raw.map(x => { const u = enc.encode(x); c = crcRun(u, c); n += u.length; return u; });
+      crc = (c ^ 0xFFFFFFFF) >>> 0; data = { length: n }; body = await deflateRaw(bl); bl.length = 0;
+    } else { data = typeof raw === 'string' ? enc.encode(raw) : raw; crc = crc32(data); body = pack && typeof CompressionStream !== 'undefined' ? await deflateRaw(data) : data; }
+    const method = body === data ? 0 : 8;
     const h = new DataView(new ArrayBuffer(30)); // локальный заголовок
     h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, method, true);
     h.setUint32(14, crc, true); h.setUint32(18, body.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true);
