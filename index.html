@@ -169,6 +169,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       <div class="body">
       <p class="hint-s">Выберите форму — потом её можно подправить ползунками или точками прямо на модели.</p>
       <div class="gallery" id="l-gallery" role="group" aria-label="Готовые формы абажура"></div>
+      <div class="field"><label for="l-custom">Своя форма: STL или 3MF вазы/абажура</label><input type="file" id="l-custom" accept=".stl,.3mf">
+        <p class="hint-s" id="l-customInfo">Берётся только наружная форма (по лучам от оси), стенку, дно и кольца Mural строит генератор. Ручки и нависания внутрь не повторяются.</p>
+        <button type="button" id="l-customOff" hidden>Убрать свою форму</button></div>
       <label class="check"><input type="checkbox" id="l-keepPat" checked> При смене формы сохранять рисунок лавы и его настройки</label>
       <div class="field"><label for="l-shadeR">Ширина <output id="o-l-shadeR"></output></label><input type="range" id="l-shadeR" min="40" max="125" step="0.5" value="85"></div>
       <label class="check"><input type="checkbox" id="l-exactD"> Ширина — по самому широкому месту вместе с узором (точный размер для продажи)</label>
@@ -263,6 +266,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       <p class="hint-s" data-layers>Послойно: каждый слой в каждом месте целиком белый или цвета лавы, а доля «лавовых» слоёв плавно идёт за рисунком — с расстояния глаз видит мягкий бледный перелив. «Насыщенность» ~50% — пастельные течения. «Как Mural» — слои через один двигаются навстречу; при выборе высота слоя и выступ ставятся под ваше сопло (0.4: слой 0.14, выступ 0.3 мм), точнее — по пробнику.</p>
       <div class="field" data-layers><span class="lbl">Слои</span>
         <div class="seg" id="l-stepMode" role="group" aria-label="Как двигаются слои"><button data-v="dither" aria-pressed="true">Растр по слоям</button><button data-v="both" aria-pressed="false">Как Mural (через слой)</button></div></div>
+      <div class="field" data-layers data-both><span class="lbl">Цветов</span>
+        <div class="seg" id="l-muralN" role="group" aria-label="Сколько цветов"><button data-v="2" aria-pressed="true" title="Два цвета через слой, как раньше">2</button><button data-v="zones" aria-pressed="false" title="Фон и русла — каждый своей парой цветов: фон — цвета абажура и «фон 2», русла — «русла 2» и лавы. Внутри каждой зоны пары чередуются по второму рисунку">4 по зонам</button><button data-v="grad" aria-pressed="false" title="Рисунок идёт ступенями: абажур → цвет 2 → цвет 3 → лава; на каждой ступени чередуются два соседних цвета">4 градиентом</button></div></div>
       <div class="field" data-layers data-both><label for="l-stepPure">Чистые зоны <output id="o-l-stepPure"></output></label><input type="range" id="l-stepPure" min="0" max="0.4" step="0.05" value="0.15" title="Где рисунок почти одного цвета, оба слоя печатаются этим цветом: жёлтое остаётся чисто жёлтым и снаружи, и изнутри. 0 — строго через слой, как раньше"></div>
       <div class="field" data-layers data-both><label for="l-stepD">Выступ слоя <output id="o-l-stepD"></output></label><input type="range" id="l-stepD" min="0" max="0.8" step="0.05" value="0.2"></div>
       <div class="field" data-layers data-dither><label for="l-stepSat">Насыщенность (сколько максимум слоёв цвета лавы) <output id="o-l-stepSat"></output></label><input type="range" id="l-stepSat" min="0.1" max="1" step="0.05" value="1"></div>
@@ -1176,7 +1181,8 @@ const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b -
 // ячейки на боковой поверхности абажура: центры на цилиндре радиуса 1, высота в тех же единицах
 // Переход цвета лавы: границы маски g, по которым режется 3MF. Резкий/полутона — одна граница, ступени — 2–3 (3–4 пластика)
 const BLENDS = { layers: [.45], sharp: [.45], halftone: [.45], steps3: [.33, .6], steps4: [.28, .46, .66] };
-const bandsFor = o => BLENDS[o.lavaBlend] || BLENDS.sharp;
+// 4 цвета «как Mural»: значения цвета колец 0, .35, .65, 1 → пластики абажура, 5, 6, лавы
+const bandsFor = o => o.lavaBlend === 'layers' && o.stepMode === 'both' && (o.muralN === 'zones' || o.muralN === 'grad') ? [.2, .5, .8] : BLENDS[o.lavaBlend] || BLENDS.sharp;
 const lavaSoft = o => o.lavaBlend && o.lavaBlend !== 'sharp' ? 4 : 1; // полутонам и ступеням нужен широкий плавный край
 function lavaField(o, H, R) {
   const rnd = mulberry32(o.lavaSeed * 7919 + 3), N = perlin(o.lavaSeed), hh = H / R;
@@ -1357,7 +1363,71 @@ function lipFn(o, H) {
     default: return null;
   }
 }
+// ---------- Своя форма из файла (ваза/абажур): STL → таблица наружного радиуса по углу и высоте ----------
+// STL: двоичный или текстовый → Float32Array по 9 чисел на треугольник
+function parseSTL(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  if (u8.length >= 84) { const n = dv.getUint32(80, true); if (84 + 50 * n === u8.length) { const t = new Float32Array(9 * n);
+    for (let i = 0; i < n; i++) for (let k = 0; k < 9; k++) t[9 * i + k] = dv.getFloat32(84 + 50 * i + 12 + 4 * k, true); return t; } }
+  const txt = new TextDecoder().decode(u8), v = []; const re = /vertex\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)/g; let m;
+  while ((m = re.exec(txt))) v.push(+m[1], +m[2], +m[3]);
+  if (!v.length || v.length % 9) throw new Error('не похоже на STL');
+  return Float32Array.from(v);
+}
+// Таблица наружного радиуса: ось — центр габарита по XY, высота — от низа модели. Для каждой высоты режем модель
+// плоскостью и по каждому лучу из оси берём самую дальнюю точку сечения — это наружная поверхность (у полой вазы
+// внутренняя стенка ближе к оси и не мешает). Пустые лучи (дырка в сетке) — по соседям. Радиус нормирован на 1.
+// shortcut: форма считается «звёздной» от оси (каждый луч пересекает наружную стенку один раз); ручки и нависания
+// внутрь превратятся в огибающую — для ваз и абажуров этого хватает.
+function meshTable(tri, TN = 720, ZN = 241) {
+  const n = tri.length / 9; if (!n) throw new Error('пустая модель');
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < tri.length; i += 3) { const x = tri[i], y = tri[i + 1], z = tri[i + 2];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, H = z1 - z0; if (!(H > 1)) throw new Error('модель плоская');
+  const ord = Array.from({ length: n }, (_, i) => i), zmin = new Float32Array(n), zmax = new Float32Array(n);
+  for (let i = 0; i < n; i++) { zmin[i] = Math.min(tri[9 * i + 2], tri[9 * i + 5], tri[9 * i + 8]); zmax[i] = Math.max(tri[9 * i + 2], tri[9 * i + 5], tri[9 * i + 8]); }
+  ord.sort((a, b) => zmin[a] - zmin[b]);
+  const tab = new Float32Array(TN * ZN).fill(-1), dA = TAU / TN; let start = 0, act = [];
+  for (let i = 0; i < ZN; i++) {
+    const z = z0 + H * (.002 + .996 * i / (ZN - 1)), row = i * TN;
+    while (start < n && zmin[ord[start]] <= z) act.push(ord[start++]);
+    act = act.filter(k => zmax[k] >= z);
+    for (const k of act) { const p = []; // отрезок сечения треугольника плоскостью z
+      for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const za = tri[9 * k + 3 * a + 2], zb = tri[9 * k + 3 * b + 2];
+        if ((za - z) * (zb - z) < 0 || (za === z && zb !== z)) { const s = za === zb ? 0 : (z - za) / (zb - za);
+          p.push([tri[9 * k + 3 * a] + s * (tri[9 * k + 3 * b] - tri[9 * k + 3 * a]) - cx, tri[9 * k + 3 * a + 1] + s * (tri[9 * k + 3 * b + 1] - tri[9 * k + 3 * a + 1]) - cy]); } }
+      if (p.length < 2) continue;
+      const [P, Q] = p, ex = Q[0] - P[0], ey = Q[1] - P[1], a0 = Math.atan2(P[1], P[0]); let da = Math.atan2(Q[1], Q[0]) - a0;
+      if (da > Math.PI) da -= TAU; if (da < -Math.PI) da += TAU;
+      const ja = Math.ceil(Math.min(a0, a0 + da) / dA - 1e-9), jb = Math.floor(Math.max(a0, a0 + da) / dA + 1e-9);
+      for (let j = ja; j <= jb; j++) { const th = j * dA, dx = Math.cos(th), dy = Math.sin(th), den = dx * ey - dy * ex; if (Math.abs(den) < 1e-12) continue;
+        const t = (P[0] * ey - P[1] * ex) / den, s = (P[0] * dy - P[1] * dx) / den;
+        if (t > 0 && s > -1e-6 && s < 1 + 1e-6) { const q = row + ((j % TN) + TN) % TN; if (t > tab[q]) tab[q] = t; } } }
+  }
+  // дыры: по кругу — от ближайших найденных лучей; пустая высота — как соседняя
+  const okRow = new Uint8Array(ZN);
+  for (let i = 0; i < ZN; i++) { const row = i * TN, ok = []; for (let j = 0; j < TN; j++) if (tab[row + j] > 0) ok.push(j);
+    if (!ok.length) continue; okRow[i] = 1;
+    for (let j = 0; j < TN; j++) if (!(tab[row + j] > 0)) { let a = ok[0], b = ok[0];
+      for (const k of ok) { if (k < j) a = k; if (k > j) { b = k; break; } } if (a > j) a = ok[ok.length - 1];
+      const da = ((j - a) % TN + TN) % TN, db = ((b - j) % TN + TN) % TN; tab[row + j] = (tab[row + a] * db + tab[row + b] * da) / Math.max(1, da + db); } }
+  if (!okRow.some(x => x)) throw new Error('не нашлось сечений');
+  for (let i = 0; i < ZN; i++) if (!okRow[i]) { let k = i; while (k > 0 && !okRow[k]) k--; if (!okRow[k]) { k = i; while (!okRow[k]) k++; } tab.copyWithin(i * TN, k * TN, k * TN + TN); }
+  let R0 = 0; for (const v of tab) R0 = Math.max(R0, v); for (let q = 0; q < tab.length; q++) tab[q] /= R0;
+  return { tab, TN, ZN, H, R0 };
+}
 function formFn(o, R, H) {
+  if (o.custom && o.custom.tab) { // своя форма: таблица радиуса (до 1) по углу и высоте; рельеф галереи — поверх, если задан
+    const { tab, TN, ZN } = o.custom, at = (th, t) => { const fi = Math.min(ZN - 1, Math.max(0, t * (ZN - 1))), i0 = Math.min(ZN - 2, Math.floor(fi)), u = fi - i0,
+      fj = (((th % TAU) + TAU) % TAU) / TAU * TN, j0 = Math.floor(fj) % TN, j1 = (j0 + 1) % TN, w = fj - Math.floor(fj);
+      return (tab[i0 * TN + j0] * (1 - w) + tab[i0 * TN + j1] * w) * (1 - u) + (tab[(i0 + 1) * TN + j0] * (1 - w) + tab[(i0 + 1) * TN + j1] * w) * u; };
+    const P = new Float32Array(ZN); for (let i = 0; i < ZN; i++) { let m = 0; for (let j = 0; j < TN; j++) m = Math.max(m, tab[i * TN + j]); P[i] = m; }
+    const prof = t => { const fi = Math.min(ZN - 1, Math.max(0, t * (ZN - 1))), i0 = Math.min(ZN - 2, Math.floor(fi)), u = fi - i0; return P[i0] * (1 - u) + P[i0 + 1] * u; };
+    const tw = () => 0, amp = o.amp || 0, A = amp ? patFn(o.patA, o.nA, H / (TAU * R), R, H, 1) : () => 0, relief = (th, t) => amp ? A(th, t) : 0;
+    const S = (th, t) => at(th, t) / Math.max(1e-6, prof(t));
+    return { prof, tw, relief, S, base: (th, z) => R * at(th, z / H) * (1 + amp * relief(th, z / H)) };
+  }
   // все три кривые — гладкий сплайн: у кусочных кривых скорость закрутки в каждой точке падает до нуля, и на модели видны изломы
   const prof0 = curveFn(o.profile), lip = lipFn(o, H), prof = lip ? t => prof0(t) + lip(t * H) / R : prof0;
   const tw = curveFn(o.twist || [[0, 0], [1, 0]]), dp = curveFn(o.depth || [[0, 1], [1, 1]]), amp = o.amp || 0;
@@ -1637,6 +1707,9 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
   const pureAt = typeof o.stepPure === 'function' ? o.stepPure : () => o.stepPure ?? .15; // функция от угла — для пробника «половина/половина»
   const Nc = ditherCells(o), NT = Math.min(sf.NT, Math.max(180, Math.round(TAU * o.shadeR / 1.6))), out = [];
   const cK = (th, z) => Math.min(1, Math.max(0, (sf.crackAt(th, z) - .5) * K + .5)); // контраст рисунка
+  // 4 цвета «как Mural» (только в режиме «через слой»): 'zones' — второй рисунок внутри фона и русел, 'grad' — ступени
+  const M4 = both && (o.muralN === 'zones' || o.muralN === 'grad') ? o.muralN : null;
+  const sub = M4 === 'zones' ? (() => { const f2 = lavaField({ ...o, lavaSeed: (o.lavaSeed || 0) + 17 }, sf.H, sf.R); return (th, z) => f2(th, z / sf.H).crack; })() : null;
   const share = (th, z) => { const v = sat * cK(th, z); return v < .05 ? 0 : v; };   // доля слоёв цвета лавы; почти белое — чисто белое, без одиночных точек
   const n = Math.max(1, Math.round((z1 - z0) / L)), base = alignTop ? z1 - n * L : z0;
   if (!both) { // точечный растр: одна сетка, вершины — в углах точек (Nc по кругу × слой), каждая точка = 2 треугольника одного цвета
@@ -1662,30 +1735,43 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
     w.tg = tg; w.g = new Float32Array(w.v.length / 3).fill(inG); w.ring = true; w.lavaLayers = lav.size; out.push(w, core);
   } else for (let k = 0; k < n; k++) {
     const a = Math.max(z0, base + k * L), b = Math.min(z1, base + (k + 1) * L), zc = (a + b) / 2, idx = Math.round((alignTop ? z1 - b : a) / L);
+    // Цвета колец: пара (lo, hi) и доля f цвета hi (после контраста). Цвет j печатается слоями своей чётности: нечётные
+    // номера (1, 3 — второй и четвёртый) — чётные слои (как лава), чётные номера (0, 2) — нечётные слои. 2 цвета:
+    // пара (0, 1) = абажур/лава, f = рисунок. 4 цвета: «по зонам» — фон (0, 1), русла (2, 3), f — второй рисунок;
+    // «градиент» — рисунок 0…1 делится на три ступени (0,1), (1,2), (2,3), f — доля внутри ступени.
     // рисунок в слое считается один раз на угол: узлы, выступ и цвет берут одно и то же значение
-    const memo = new Map(), cZ = th => { const q = Math.round(md(th, TAU) * 1e6); let c = memo.get(q); if (c === undefined) memo.set(q, c = cK(th, zc)); return c; };
-    const lavaLayer = idx % 2 === 0, off = th => d * (lavaLayer ? cZ(th) : 1 - cZ(th));
+    const lavaLayer = idx % 2 === 0, memo = new Map();
+    const stAt = th => { const q = Math.round(md(th, TAU) * 1e6); let s = memo.get(q); if (s !== undefined) return s;
+      let lo = 0, hi = 1, f;
+      if (M4 === 'zones') { const z = sf.crackAt(th, zc) > .5; lo = z ? 2 : 0; hi = lo + 1; f = Math.min(1, Math.max(0, (sub(th, zc) - .5) * K + .5)); }
+      else if (M4 === 'grad') { const t = 3 * cK(th, zc), b = Math.min(2, Math.floor(t)); lo = b; hi = b + 1; f = t - b; } // контраст — на весь рисунок, ступени — по нему
+      else f = cK(th, zc);
+      const carry = (hi % 2 === 1) === lavaLayer ? hi : lo, pure = pureAt(th);
+      s = { lo, hi, f, carry, col: f < pure ? lo : f > 1 - pure ? hi : carry }; memo.set(q, s); return s; };
+    const off = th => { const s = stAt(th); return d * (s.carry === s.hi ? s.f : 1 - s.f); };
     // чистые зоны: где рисунок почти весь одного цвета, оба слоя этого цвета — утопленный сосед не подмешивает чужой цвет
     // ни снаружи, ни изнутри (иначе «чисто жёлтое» выходит оранжевым). pure = 0 — как раньше, строго через слой.
-    const gAt = th => { const c = cZ(th), pure = pureAt(th); return c < pure ? 0 : c > 1 - pure ? 1 : lavaLayer ? 1 : 0; };
+    const TGV = M4 ? [0, .35, .65, 1] : [0, 1], gAt = th => TGV[stAt(th).col];
+    // признак, который меняется на каждой границе этого слоя: пара, сторона середины (выступ), свой цвет слоя
+    const sig = th => { const s = stAt(th); return s.lo * 16 + (s.f > .5 ? 8 : 0) + s.col; };
     // край русла резче шага сетки (1.6 мм): между двумя узлами граница встала бы посередине и прыгала бы на целый шаг
-    // через несколько слоёв — лесенка. В каждый отрезок, где цвет переходит (c = 0.5), ставим узел точно на границу.
-    // Тонкая струйка уже шага: её пик между узлами то попадает на узел, то нет — «бусины» вдоль полоски. Поэтому
-    // каждый отрезок смотрим в S точках: если рисунок там не прямая (отклонение > 0.08) или переходит через 0.5 —
-    // добавляем эти точки и точные узлы на границе.
+    // через несколько слоёв — лесенка. В каждый отрезок, где меняется признак (выступ, край чистой зоны, пара цветов),
+    // ставим узел точно на границу. Тонкая струйка уже шага: её пик между узлами то попадает на узел, то нет — «бусины»
+    // вдоль полоски. Поэтому каждый отрезок смотрим в S точках: если рисунок там не прямая (отклонение > 0.08) или
+    // меняется признак — добавляем эти точки и точные узлы на границах.
     const ph = sf.phase ? sf.phase(zc) : 0, ths = [], S = 6;
     // форма тоже: узкий желобок ребра («Шар в рёбрах») уже шага — без узлов на его дне кольцо шло бы хордой поперёк
     const rr = t => [outerF(t + ph, zc), sf.inner(t + ph, zc)];
-    for (let j = 0, c0 = cZ(ph); j < NT; j++) { const t0 = TAU * j / NT, h = TAU / NT / S, c1 = cZ(t0 + S * h + ph), sub = []; let fine = false; ths.push(t0);
-      for (let s = 1, ca = c0; s <= S; s++) { const ta = t0 + (s - 1) * h, tb = t0 + s * h, cb = s < S ? cZ(tb + ph) : c1;
-        if (s < S && Math.abs(cb - (c0 + (c1 - c0) * s / S)) > .08) fine = true;
-        // границы: c = 0.5 (выступ) и край чистой зоны этого слоя (c = pure у слоя лавы, 1 − pure у другого) — там меняется цвет
-        const pz = pureAt(ta + ph), lv = pz > 0 ? [.5, lavaLayer ? pz : 1 - pz] : [.5], cut = [];
-        for (const L0 of lv) if ((ca - L0) * (cb - L0) < 0) { fine = true; let lo = ta, hi = tb; for (let q = 0; q < 9; q++) { const mid = (lo + hi) / 2; if ((cZ(mid + ph) - L0) * (ca - L0) > 0) lo = mid; else hi = mid; }
-          const tc = (lo + hi) / 2; if (tc - ta > 1e-6 && tb - tc > 1e-6) cut.push(tc); }
-        sub.push(...cut.sort((x, y) => x - y));
-        if (s < S) sub.push(tb); ca = cb; }
-      if (fine) ths.push(...sub); c0 = c1; }
+    const edge = (ta, tb, sa, sb, out, dep = 0) => { // узлы на сменах признака между ta и tb (до 4 подряд)
+      if (sa === sb || dep > 3) return; let lo = ta, hi = tb;
+      for (let q = 0; q < 9; q++) { const mid = (lo + hi) / 2; if (sig(mid + ph) === sa) lo = mid; else hi = mid; }
+      const tc = (lo + hi) / 2; if (tc - ta > 1e-6 && tb - tc > 1e-6) out.push(tc); edge(hi, tb, sig(hi + ph), sb, out, dep + 1); };
+    for (let j = 0, s0 = stAt(ph); j < NT; j++) { const t0 = TAU * j / NT, h = TAU / NT / S, s1 = stAt(t0 + S * h + ph), sub = []; let fine = false; ths.push(t0);
+      for (let s = 1, sa = s0; s <= S; s++) { const ta = t0 + (s - 1) * h, tb = t0 + s * h, sb = s < S ? stAt(tb + ph) : s1;
+        if (s < S && (sb.lo !== s0.lo || Math.abs(sb.f - (s0.f + (s1.f - s0.f) * s / S)) > .08)) fine = true;
+        const ga = sig(ta + ph), gb = sig(tb + ph); if (ga !== gb) { fine = true; const cut = []; edge(ta, tb, ga, gb, cut); sub.push(...cut.sort((x, y) => x - y)); }
+        if (s < S) sub.push(tb); sa = sb; }
+      if (fine) ths.push(...sub); s0 = s1; }
     // где хорда между узлами отходит от формы больше 0.05 мм (дно желобка, гребень) — делим отрезок пополам, до 8 раз
     const thf = []; let ra = rr(ths[0]);
     for (let j = 0; j < ths.length; j++) { const ta = ths[j], tb = j + 1 < ths.length ? ths[j + 1] : TAU, rb = rr(tb % TAU);
@@ -1695,9 +1781,9 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
     ths.length = 0; ths.push(...thf);
     const ring = revolve((th) => outerF(th, zc) + off(th), (th) => sf.inner(th, zc), a, b, NT, 2, sf.phase ? () => ph : null, null, ths);
     const g = new Float32Array(ring.v.length / 3); for (let i = 0; i < g.length; i++) g[i] = gAt(Math.atan2(ring.v[3 * i + 1], ring.v[3 * i]));
-    // цвет — по треугольнику (по углу его середины): узлы стоят точно на краях чистых зон, и край цвета идёт по ним, а не
+    // цвет — по треугольнику (по углу его середины): узлы стоят точно на краях, и край цвета идёт по ним, а не
     // посередине между узлами (по вершинам он встал бы на полпути и шёл бы ступеньками по сетке)
-    if (both && (typeof o.stepPure === 'function' || (o.stepPure ?? .15) > 0)) { const tg = new Float32Array(ring.t.length / 3);
+    if (M4 || typeof o.stepPure === 'function' || (o.stepPure ?? .15) > 0) { const tg = new Float32Array(ring.t.length / 3);
       for (let q = 0; q < tg.length; q++) { let x = 0, y = 0; for (let m = 0; m < 3; m++) { const v = 3 * ring.t[3 * q + m]; x += ring.v[v]; y += ring.v[v + 1]; } tg[q] = gAt(Math.atan2(y, x)); }
       ring.tg = tg; }
     ring.g = g; ring.ring = true; out.push(ring);
@@ -1705,13 +1791,13 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
   // для экрана: полоски в 0.2 мм мельче пикселя и дают муар — показываем, как это видит глаз с расстояния: гладкую стенку
   // со смешанным цветом (g = доля цвета лавы), а печатаются кольца
   const q = both ? 2 : 1; // «как Mural»: край резкий, на редкой сетке экрана он шёл бы пилой — сетка превью вдвое гуще
-  const pv = revolve((th, z) => outerF(th, z) + d / 2, sf.inner, z0, z1, sf.NT * q, Math.max(2, Math.round(q * sf.NZ * (z1 - z0) / sf.H)), sf.phase), g = [], pu = [];
+  const pv = revolve((th, z) => outerF(th, z) + d / 2, sf.inner, z0, z1, sf.NT * q, Math.max(2, Math.round(q * sf.NZ * (z1 - z0) / sf.H)), sf.phase), g = [], pu = [], sb = [];
   // «как Mural»: доля цвета скачет на линии c = 0.5 (и на краях чистых зон). Скачок между вершинами шейдер размазал бы
   // по треугольнику лесенкой, поэтому в вершины кладём плавный рисунок c (и pure), а долю считает шейдер в каждом пикселе (muralShare)
   for (let i = 0; i < pv.v.length; i += 3) { const th = Math.atan2(pv.v[i + 1], pv.v[i]), z = pv.v[i + 2];
-    if (both) { g.push(sf.crackAt(th, z)); pu.push(pureAt(th)); } else g.push(share(th, z)); }
+    if (both) { g.push(sf.crackAt(th, z)); pu.push(pureAt(th)); if (sub) sb.push(sub(th, z)); } else g.push(share(th, z)); }
   pv.g = Float32Array.from(g); pv.blend = true; out[0].preview = pv;
-  if (both) pv.mural = { pure: Float32Array.from(pu), k: d / HIDE, c: K }; // в вершинах — рисунок до контраста: обрезанный 0/1 дал бы край по сетке (лесенку)
+  if (both) pv.mural = { pure: Float32Array.from(pu), k: d / HIDE, c: K, n: M4 === 'zones' ? 1 : M4 === 'grad' ? 2 : 0, sub: sub ? Float32Array.from(sb) : null }; // в вершинах — рисунок до контраста: обрезанный 0/1 дал бы край по сетке (лесенку)
   return out;
 }
 // ---------- Сквозные прорези: свет рисует на стенах ----------
@@ -2790,12 +2876,12 @@ function lamp3mf(parts, o, colors, remap = {}) { // remap: слот → номе
   };
 }
 
-if (typeof module !== 'undefined') module.exports = { CAST, castKit, MOIRE, moireN, moireMask, lavaField, SEAM, seamCut, couponDepth, CUTS, cutMask, perforate, RELIEF_PAL, natural, SCENES, SC_PAL, sceneField, JP, JP_PAL, jpField, jupiterField, vortexField, VIT, CPATS, KNIT_MOTIFS, TC_SLOT, patternWall, clusterTab, clusterT, ditherCells, COUPON, LIPS, layered, PRINTERS, DECOR, bandsFor, splitByMask, lamp3mf, partSlot, lampModel, fitTest, PEDESTALS, solidSlope, shadeSurface, insertSleeve, INSERT, SOCKETS, PROFILES, PATTERNS, SECTIONS, STEMS, BASES, LEGS, CURVES, BAY, bayonetFemale, bayonetPins, slottedTube, sweep };
+if (typeof module !== 'undefined') module.exports = { parseSTL, meshTable, CAST, castKit, MOIRE, moireN, moireMask, lavaField, SEAM, seamCut, couponDepth, CUTS, cutMask, perforate, RELIEF_PAL, natural, SCENES, SC_PAL, sceneField, JP, JP_PAL, jpField, jupiterField, vortexField, VIT, CPATS, KNIT_MOTIFS, TC_SLOT, patternWall, clusterTab, clusterT, ditherCells, COUPON, LIPS, layered, PRINTERS, DECOR, bandsFor, splitByMask, lamp3mf, partSlot, lampModel, fitTest, PEDESTALS, solidSlope, shadeSurface, insertSleeve, INSERT, SOCKETS, PROFILES, PATTERNS, SECTIONS, STEMS, BASES, LEGS, CURVES, BAY, bayonetFemale, bayonetPins, slottedTube, sweep };
 
 </script>
 <script>
 const $ = id => document.getElementById(id);
-const state = { wallMode: 'thin', support: 'stem', lavaMode: 'cracks', lavaInside: 'auto', lavaBlend: 'sharp', stepMode: 'dither', nozzle: .4, cpatSeed: 1, gradN: 4, jupS: 1, vxN: 2, depthN: 1, dotKind: 'fine', printer: 'u1', mode: 'kumiko', light: 'day', pattern: 'kikko', sides: 6, kind: 'lamp', socket: 'e27', lock: 'ring', joint: 'bayonet', colors: {} };
+const state = { custom: null, muralN: '2', wallMode: 'thin', support: 'stem', lavaMode: 'cracks', lavaInside: 'auto', lavaBlend: 'sharp', stepMode: 'dither', nozzle: .4, cpatSeed: 1, gradN: 4, jupS: 1, vxN: 2, depthN: 1, dotKind: 'fine', printer: 'u1', mode: 'kumiko', light: 'day', pattern: 'kikko', sides: 6, kind: 'lamp', socket: 'e27', lock: 'ring', joint: 'bayonet', colors: {} };
 const KUMIKO_NAMES = { kikko: 'киккō, черепаший панцирь', asanoha: 'асаноха, лист конопли', kagome: 'кагомэ, плетёная корзина' };
 
 // --- списки ---
@@ -2859,10 +2945,26 @@ for (const [step, gal, ed] of [['st-2', 'l-gallery', 'ed-profile'], ['st-4', 'b-
   for (const ev of ['input', 'change']) m.addEventListener(ev, e => { if (!e.target.closest('.gallery')) unpress(gal); });
   $(ed).addEventListener('pointerup', () => unpress(gal));
 }
+// своя форма из файла: STL (или 3MF — все его сетки вместе, без переносов) → таблица радиуса; размеры — по модели
+function setCustom(T, name) { state.custom = T; $('l-customOff').hidden = !T; if (!T) $('l-custom').value = '';
+  $('l-customInfo').textContent = T ? `«${name}»: высота ${T.H.toFixed(0)} мм, наибольший радиус ${T.R0.toFixed(1)} мм. Высоту и ширину можно менять ползунками — форма растянется.`
+    : 'Берётся только наружная форма (по лучам от оси), стенку, дно и кольца Mural строит генератор. Ручки и нависания внутрь не повторяются.'; }
+async function read3mf(buf) { const z = await JSZip.loadAsync(buf), f = Object.keys(z.files).find(n => /3dmodel\.model$/i.test(n)); if (!f) throw new Error('в 3MF нет модели');
+  const x = await z.file(f).async('string'), out = [];
+  for (const mesh of x.split(/<mesh[\s>]/).slice(1)) { const v = [...mesh.matchAll(/<vertex\s+x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"/g)].map(m => [+m[1], +m[2], +m[3]]);
+    for (const m of mesh.matchAll(/<triangle\s+v1="(\d+)"\s+v2="(\d+)"\s+v3="(\d+)"/g)) for (const k of [m[1], m[2], m[3]]) out.push(...v[+k]); }
+  if (!out.length) throw new Error('в 3MF нет треугольников'); return Float32Array.from(out); }
+$('l-custom').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return;
+  $('status').textContent = 'Читаю форму…';
+  try { const buf = await f.arrayBuffer(), tri = /\.3mf$/i.test(f.name) ? await read3mf(buf) : parseSTL(buf), T = meshTable(tri);
+    setCustom(T, f.name); unpress('l-gallery'); quietSet('l-shadeH', Math.round(T.H)); quietSet('l-shadeR', Math.round(T.R0 * 2) / 2); quietSet('l-amp', 0); $('l-exactD').checked = false;
+    fitted = ''; build();
+  } catch (err) { setCustom(null); $('status').textContent = `Не удалось прочитать форму: ${err.message}`; } });
+$('l-customOff').addEventListener('click', () => { setCustom(null); build(); });
 $('l-gallery').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   for (const x of $('l-gallery').children) x.setAttribute('aria-pressed', x === b);
-  applyShape(SHAPE_PRESETS[+b.dataset.i][1], $('l-keepPat').checked); fitted = ''; build();
+  setCustom(null); applyShape(SHAPE_PRESETS[+b.dataset.i][1], $('l-keepPat').checked); fitted = ''; build();
 });
 
 // --- готовые основания: те же настройки, что у абажура; h — высота при ширине 124 мм, под стойкой — в той же пропорции ---
@@ -3091,7 +3193,7 @@ function lampOpts() {
     sides: num('b-sides'), secK: num('b-secK'), soft: num('b-soft'), folds: num('b-folds'), tiers: num('b-tiers'), tierFlare: num('b-tierFlare'), nA: num('b-n'), amp: num('b-amp') };
   o.lavaMode = state.lavaMode; // «авто»: изнутри — более светлый из двух пластиков, он лучше пропускает свет (чёрная корка → лава, белый абажур → абажур)
   const lum = h => { const c = new THREE.Color(h); return .2126 * c.r + .7152 * c.g + .0722 * c.b; }, [, csI, clI] = colorsFor('lamp');
-  o.lavaInside = state.lavaInside === 'auto' ? (lum(csI) >= lum(clI) ? 'shade' : 'lava') : state.lavaInside; o.lavaBlend = state.lavaBlend; o.printer = state.printer; o.stepMode = state.stepMode; o.cellW = num('l-dotK') * state.nozzle; o.colorDepth = state.depthN; o.dotKind = state.dotKind; o.nozzle = state.nozzle; // точка растра — несколько линий сопла o.lip = $('l-lip').value; o.exactD = $('l-exactD').checked;
+  o.lavaInside = state.lavaInside === 'auto' ? (lum(csI) >= lum(clI) ? 'shade' : 'lava') : state.lavaInside; o.lavaBlend = state.lavaBlend; o.printer = state.printer; o.stepMode = state.stepMode; o.muralN = state.muralN; o.custom = state.custom; o.cellW = num('l-dotK') * state.nozzle; o.colorDepth = state.depthN; o.dotKind = state.dotKind; o.nozzle = state.nozzle; // точка растра — несколько линий сопла o.lip = $('l-lip').value; o.exactD = $('l-exactD').checked;
   o.lavaOn = $('l-lavaOn').checked;
   o.cpat = $('l-cpat').value === 'none' ? null : $('l-cpat').value; o.cpatSeed = state.cpatSeed; o.gradN = state.gradN; o.knit = $('l-knit').value; o.vitP = $('l-vitP').value; o.jp = $('l-jp').value; o.jpB = $('l-jpB').value; o.jpFull = $('l-jpFull').checked; o.sc = $('l-sc').value;
   for (const k of ['gradK', 'topoS', 'topoH', 'vitS', 'vitW', 'lenD', 'lenS', 'jupB', 'jupT', 'vxR', 'vxA', 'vxK', 'jpS', 'valT']) o[k] = num('l-' + k);
@@ -3191,7 +3293,9 @@ function geom(shells, light, reach, colors, thick = [1, 1]) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
   if (mask && colors) g.setAttribute('lava', new THREE.BufferAttribute(mask, 1)); // цвет выбирает шейдер: граница ровно по 0.45, как в 3MF
   if (mask && colors) { const pu = new Float32Array(nv / 3); let o = 0; for (const s of shells) { if (s.mural) pu.set(s.mural.pure, o); o += s.v.length / 3; }
-    g.setAttribute('pure', new THREE.BufferAttribute(pu, 1)); g.muralK = (shells.find(s => s.mural) || { mural: { k: 0 } }).mural.k; g.muralC = (shells.find(s => s.mural) || { mural: {} }).mural.c || 1; } // «как Mural»: доля цвета — в шейдере
+    g.setAttribute('pure', new THREE.BufferAttribute(pu, 1)); g.muralK = (shells.find(s => s.mural) || { mural: { k: 0 } }).mural.k; g.muralC = (shells.find(s => s.mural) || { mural: {} }).mural.c || 1;
+    const mu = (shells.find(s => s.mural) || { mural: {} }).mural; g.muralN = mu.n || 0; // 4 цвета: второй рисунок (зоны) — своим атрибутом
+    const sb = new Float32Array(nv / 3); if (mu.sub) { let o = 0; for (const s of shells) { if (s.mural && s.mural.sub) sb.set(s.mural.sub, o); o += s.v.length / 3; } } g.setAttribute('sub', new THREE.BufferAttribute(sb, 1)); } // «как Mural»: доля цвета — в шейдере
   g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); return g;
 }
 // [корпус (основание и стойка), абажур, лава в трещинах]
@@ -3237,8 +3341,11 @@ function syncPickers() {
   const [b, s, l, c3, c4] = colorsFor(state.mode); $('c-body').value = b; $('c-shade').value = s; $('c-lava').value = l; $('c-c3').value = c3; $('c-c4').value = c4;
   $('c-body').previousSibling.textContent = state.mode === 'lamp' ? 'Основание и стойка' : 'Корпус';
   const cp = state.mode === 'lamp' && $('l-cpat').value !== 'none';
-  $('c-shade').previousSibling.textContent = cp ? 'Цвет 1' : 'Абажур'; $('c-lava').previousSibling.textContent = cp ? 'Цвет 2' : 'Лава';
-  $('c-lava-l').hidden = !(state.mode === 'lamp' && ($('l-lavaOn').checked || cp)); $('c-c3-l').hidden = $('c-c4-l').hidden = !cp;
+  // 4 цвета «как Mural»: третий и четвёртый пикеры — вторые цвета фона и русел (или средние ступени градиента)
+  const m4 = !cp && state.mode === 'lamp' && $('l-lavaOn').checked && state.lavaBlend === 'layers' && state.stepMode === 'both' && state.muralN !== '2' ? state.muralN : null;
+  $('c-shade').previousSibling.textContent = cp ? 'Цвет 1' : m4 === 'grad' ? 'Цвет 1 (абажур)' : 'Абажур'; $('c-lava').previousSibling.textContent = cp ? 'Цвет 2' : m4 === 'grad' ? 'Цвет 4 (лава)' : 'Лава';
+  $('c-c3').previousSibling.textContent = m4 === 'zones' ? 'Фон 2' : m4 === 'grad' ? 'Цвет 2' : 'Цвет 3'; $('c-c4').previousSibling.textContent = m4 === 'zones' ? 'Русла 2' : m4 === 'grad' ? 'Цвет 3' : 'Цвет 4';
+  $('c-lava-l').hidden = !(state.mode === 'lamp' && ($('l-lavaOn').checked || cp)); $('c-c3-l').hidden = $('c-c4-l').hidden = !(cp || m4);
 }
 // Насколько тусклее светит толстая часть стенки: выступ на h мм над ~1 мм стенки. PLA гасит свет примерно
 // вдвое на каждые 0.8 мм (грубо, для светлых пластиков; тёмные и так тёмные — их глушит цвет вершины)
@@ -3248,6 +3355,16 @@ function lavaThick() {
 }
 // «Слои как в слайсере»: каждый слой красится так, как его напечатает принтер — тот же растр Байера по 8 слоям, что в файле
 // (или через слой — «как Mural»), с тенью по линии слоя. Когда слой мельче пикселя — плавно в смешанный цвет, без муара.
+// 4 цвета «как Mural»: пара цветов и доля в каждом пикселе; цвета 1, 3 (cC, лава) — на чётных слоях, 0, 2 — на нечётных
+const MURAL4_GLSL = `if (muralN > .5 && muralK > 0.) {
+  vec3 lo, hi; float f; bool hiEven;
+  if (muralN < 1.5) { bool z = vLava > .5; lo = z ? cD : cA; hi = z ? cB : cC; f = vSub; hiEven = true; }
+  else { float t = clamp((vLava - .5) * muralC + .5, 0., 1.) * 3., k = min(floor(t), 2.); f = t - k; lo = k < .5 ? cA : k < 1.5 ? cC : cD; hi = k < .5 ? cC : k < 1.5 ? cD : cB; hiEven = k < .5 || k > 1.5; }
+  float fm = muralN < 1.5 ? clamp((f - .5) * muralC + .5, 0., 1.) : f, e = 2. * fm - 1.;
+  float sh = fm < vPure ? 0. : fm > 1. - vPure ? 1. : .5 + .5 * sign(e) * .85 * min(1., muralK * abs(e));
+  lavaCol = mix(lo, hi, sh); cEven = hiEven ? hi : lo; cOdd = hiEven ? lo : hi;
+}
+`;
 const LAYER_GLSL = `if (lMode > .5) {
   float q = (vZ - lZ0) / lH, k = floor(q + 1e-4), lav;
   if (lMode < 1.5) { float jj = floor(mod(atan(vXY.y, vXY.x) + 6.28318531, 6.28318531) / 6.28318531 * lNc), ty = floor(k / lTH);
@@ -3257,15 +3374,15 @@ const LAYER_GLSL = `if (lMode > .5) {
     lav = vLava > .001 ? step(lTab[int(ly * lTW + cx)], vLava) : 0.; }
   else lav = 1. - mod(k, 2.);
   float far = smoothstep(.3, .8, max(fwidth(q), lMode < 1.5 ? fwidth(atan(vXY.y, vXY.x) / 6.28318531 * lNc) : 0.)), ridge = .74 + .26 * sin(3.14159 * fract(q));
-  lavaCol = mix(mix(cA, cB, lav) * ridge, lavaCol, far);
+  lavaCol = mix(mix(lMode < 1.5 ? cA : cOdd, lMode < 1.5 ? cB : cEven, lav) * ridge, lavaCol, far);
 }
 `;
 function translucent(base, lightCol, night, cols) { // cols: [абажур, лава] — раскраска по маске лавы // абажур светится цветом своего пластика
   const m = new THREE.MeshStandardMaterial({ color: base, roughness: .55, side: THREE.DoubleSide, emissive: night ? base.clone().multiply(lightCol) : 0x000000, emissiveIntensity: night ? .9 : 0 });
   m.onBeforeCompile = sh => {
-    sh.vertexShader = 'attribute float glow;\nvarying float vGlow;\n' + (cols ? 'attribute float lava, pure;\nvarying float vLava, vZ, vPure;\nvarying vec2 vXY;\n' : '') + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;' + (cols ? '\nvLava = lava; vPure = pure; vZ = position.z; vXY = position.xy;' : ''));
-    if (cols) { const b = cols[2] || [.45]; sh.uniforms.cA = { value: cols[0] }; sh.uniforms.cB = { value: cols[1] }; sh.uniforms.bands = { value: new THREE.Vector3(b[0], b[1] ?? 2, b[2] ?? 2) }; sh.uniforms.nb = { value: b.length }; sh.uniforms.smoothMix = { value: cols[3] ? 1 : 0 }; sh.uniforms.muralK = { value: cols[5] || 0 }; sh.uniforms.muralC = { value: cols[6] || 1 }; const ly = cols[4] || { mode: 0, L: .2, z0: 0 }; sh.uniforms.lMode = { value: ly.mode }; sh.uniforms.lH = { value: ly.L }; sh.uniforms.lZ0 = { value: ly.z0 }; sh.uniforms.lNc = { value: ly.Nc || 1 }; const C = ly.C || { TW: 1, TH: 1, tab: [0] }, tab = new Float32Array(128); tab.set(C.tab); sh.uniforms.lTW = { value: C.TW }; sh.uniforms.lScatter = { value: C.scatter || 0 }; sh.uniforms.lTH = { value: C.TH }; sh.uniforms.lTab = { value: tab };
-      sh.fragmentShader = 'uniform vec3 cA, cB, bands;\nuniform float nb, smoothMix, muralK, muralC, lMode, lH, lZ0, lNc, lTW, lTH, lScatter;\nuniform float lTab[128];\nvarying float vLava, vZ, vPure;\nvarying vec2 vXY;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nfloat gv = vLava;\nif (muralK > 0.) { float cm = clamp((vLava - .5) * muralC + .5, 0., 1.), e = 2. * cm - 1.; gv = cm < vPure ? 0. : cm > 1. - vPure ? 1. : .5 + .5 * sign(e) * .85 * min(1., muralK * abs(e)); } // «как Mural»: по пикселю — граница ровная\nvec3 lavaCol = mix(cA, cB, mix((step(bands.x, gv) + step(bands.y, gv) + step(bands.z, gv)) / nb, clamp(gv, 0., 1.), smoothMix));\n' + LAYER_GLSL + 'diffuseColor.rgb *= lavaCol;')
+    sh.vertexShader = 'attribute float glow;\nvarying float vGlow;\n' + (cols ? 'attribute float lava, pure, sub;\nvarying float vLava, vZ, vPure, vSub;\nvarying vec2 vXY;\n' : '') + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;' + (cols ? '\nvLava = lava; vPure = pure; vSub = sub; vZ = position.z; vXY = position.xy;' : ''));
+    if (cols) { const b = cols[2] || [.45]; sh.uniforms.cA = { value: cols[0] }; sh.uniforms.cB = { value: cols[1] }; sh.uniforms.bands = { value: new THREE.Vector3(b[0], b[1] ?? 2, b[2] ?? 2) }; sh.uniforms.nb = { value: b.length }; sh.uniforms.smoothMix = { value: cols[3] ? 1 : 0 }; sh.uniforms.muralK = { value: cols[5] || 0 }; sh.uniforms.muralC = { value: cols[6] || 1 }; sh.uniforms.muralN = { value: cols[7] || 0 }; sh.uniforms.cC = { value: (cols[8] || [])[0] || cols[0] }; sh.uniforms.cD = { value: (cols[8] || [])[1] || cols[1] }; const ly = cols[4] || { mode: 0, L: .2, z0: 0 }; sh.uniforms.lMode = { value: ly.mode }; sh.uniforms.lH = { value: ly.L }; sh.uniforms.lZ0 = { value: ly.z0 }; sh.uniforms.lNc = { value: ly.Nc || 1 }; const C = ly.C || { TW: 1, TH: 1, tab: [0] }, tab = new Float32Array(128); tab.set(C.tab); sh.uniforms.lTW = { value: C.TW }; sh.uniforms.lScatter = { value: C.scatter || 0 }; sh.uniforms.lTH = { value: C.TH }; sh.uniforms.lTab = { value: tab };
+      sh.fragmentShader = 'uniform vec3 cA, cB, cC, cD, bands;\nuniform float nb, smoothMix, muralK, muralC, muralN, lMode, lH, lZ0, lNc, lTW, lTH, lScatter;\nuniform float lTab[128];\nvarying float vLava, vZ, vPure, vSub;\nvarying vec2 vXY;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nfloat gv = vLava;\nif (muralK > 0.) { float cm = clamp((vLava - .5) * muralC + .5, 0., 1.), e = 2. * cm - 1.; gv = cm < vPure ? 0. : cm > 1. - vPure ? 1. : .5 + .5 * sign(e) * .85 * min(1., muralK * abs(e)); } // «как Mural»: по пикселю — граница ровная\nvec3 lavaCol = mix(cA, cB, mix((step(bands.x, gv) + step(bands.y, gv) + step(bands.z, gv)) / nb, clamp(gv, 0., 1.), smoothMix));\nvec3 cOdd = cA, cEven = cB;\n' + MURAL4_GLSL + LAYER_GLSL + 'diffuseColor.rgb *= lavaCol;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= lavaCol;'); }
     sh.fragmentShader = 'varying float vGlow;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;');
   };
@@ -3290,7 +3407,7 @@ function showModel({ body, shade, lamp: bulb = [], light, H }) {
   model = new THREE.Group();
   if (body.length) model.add(new THREE.Mesh(geom(body), new THREE.MeshStandardMaterial({ color: cb, roughness: .5, metalness: .05, side: THREE.DoubleSide, flatShading: flat })));
   const sg = shade.length ? geom(shade, dark ? null : light, reach, [cs, cl], lavaThick()) : null, lavaOn = sg && sg.getAttribute('lava');
-  const sm = translucent(lavaOn ? new THREE.Color(1, 1, 1) : cs, lc, night, lavaOn ? [cs, cl, result && result.o ? bandsFor(result.o) : [.45], blend, sliceView(), sg.muralK, sg.muralC] : null); sm.flatShading = flat;
+  const sm = translucent(lavaOn ? new THREE.Color(1, 1, 1) : cs, lc, night, lavaOn ? [cs, cl, result && result.o ? bandsFor(result.o) : [.45], blend, sliceView(), sg.muralK, sg.muralC, sg.muralN, colorsFor(state.mode).slice(3, 5).map(c => new THREE.Color(c).convertSRGBToLinear())] : null); sm.flatShading = flat;
   if (lavaOn && night) sm.emissive = lc.clone();
   $('c-lava-l').hidden = !lavaOn && !tcSh.length;
   if (sg) model.add(new THREE.Mesh(sg, sm));
@@ -3494,7 +3611,7 @@ function estimate(c) {
 }
 
 function build() {
-  const t0 = performance.now();
+  const t0 = performance.now(); syncPickers(); // подписи и видимость цветов зависят от режима
   try {
     if (state.mode !== 'lamp') $('dl3mf').hidden = true; $('printer-f').hidden = state.mode !== 'lamp';
     if (state.mode === 'kumiko') {
@@ -3638,6 +3755,7 @@ seg('l-lavaBlend', v => { state.lavaBlend = v; build(); });
 seg('l-printer', v => { state.printer = v; build(); });
 const MURAL = { .4: [.14, .3], .6: [.2, .45], .8: [.28, .6] }; // сопло → [слой, выступ]: тонкий слой прячет «утопленный» цвет, выступ ≈ 3/4 линии
 const muralSet = () => { const m = MURAL[state.nozzle] || MURAL[.4]; setVal('l-layerH', m[0].toFixed(2)); setVal('l-stepD', m[1]); };
+seg('l-muralN', v => { state.muralN = v; syncPickers(); build(); });
 seg('l-stepMode', v => { state.stepMode = v; if (v === 'both') muralSet(); build(); });
 seg('l-depthN', v => { state.depthN = +v; build(); });
 seg('l-gradN', v => { state.gradN = +v; build(); });
@@ -3816,9 +3934,10 @@ async function export3mf() {
   const { r, o } = result, [cb, cs, cl] = colorsFor('lamp'), lava = o.lavaOn;
   $('dl3mf').disabled = true; $('status').textContent = 'Собираю 3MF…';
   await new Promise(res => setTimeout(res, 30));
-  const cpc = colorsFor('lamp'), mid = lava ? midColors(cs, cl, bandsFor(o).length - 1) : [], colors = o.cpat ? { 1: cpc[2], 2: cb, 3: cpc[1], 4: '#ffd27a', 5: cpc[3], 6: cpc[4] } : { 1: lava ? cl : cs, 2: cb, 3: cs, 4: '#ffd27a', 5: mid[0], 6: mid[1] };
+  const cpc = colorsFor('lamp'), m4 = layered(o) && o.stepMode === 'both' && (o.muralN === 'zones' || o.muralN === 'grad'), mid = m4 ? [cpc[3], cpc[4]] : lava ? midColors(cs, cl, bandsFor(o).length - 1) : [], colors = o.cpat ? { 1: cpc[2], 2: cb, 3: cpc[1], 4: '#ffd27a', 5: cpc[3], 6: cpc[4] } : { 1: lava ? cl : cs, 2: cb, 3: cs, 4: '#ffd27a', 5: mid[0], 6: mid[1] };
   const names = o.cpat ? { 1: 'узор: цвет 2', 2: 'основание, стойка, кольцо, ножки, переходник, поддон, пробник посадок', 3: 'узор: цвет 1 (фон, каркас, сердечник стенки)', 4: 'цветная вставка', 5: 'узор: цвет 3', 6: 'узор: цвет 4' } : { 1: lava ? 'лава — полупрозрачный, светится' : (DECOR[o.kind] ? DECOR[o.kind].toLowerCase() : 'абажур — полупрозрачный'), 2: 'основание, стойка, кольцо, ножки, переходник, поддон, пробник посадок',
     3: DECOR[o.kind] ? `${DECOR[o.kind].toLowerCase()} — основной цвет` : 'абажур — корка вокруг лавы', 4: 'цветная вставка — полупрозрачный другого цвета', 5: 'средний цвет перехода (ближе к абажуру)', 6: 'средний цвет перехода (ближе к лаве)' };
+  if (m4 && !o.cpat) { names[5] = o.muralN === 'zones' ? 'Mural: фон, второй цвет' : 'Mural: цвет 2'; names[6] = o.muralN === 'zones' ? 'Mural: русла, второй цвет' : 'Mural: цвет 3'; }
   const plan = planSlots(r, o, colors), m = lamp3mf(r.parts, o, plan.fcolors, plan.map);
   const mf = new Uint8Array(await (await makeZip(Object.entries(m.files).map(([f, t]) => [f, t, true]))).arrayBuffer());
   const fnames = {}; for (const [sl, f] of Object.entries(plan.map)) if (plan.used.has(+sl) || plan.merged.some(x => x[0] === +sl)) (fnames[f] = fnames[f] || []).push(names[sl]);
