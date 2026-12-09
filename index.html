@@ -1679,8 +1679,11 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
     for (let j = 0, c0 = cZ(ph); j < NT; j++) { const t0 = TAU * j / NT, h = TAU / NT / S, c1 = cZ(t0 + S * h + ph), sub = []; let fine = false; ths.push(t0);
       for (let s = 1, ca = c0; s <= S; s++) { const ta = t0 + (s - 1) * h, tb = t0 + s * h, cb = s < S ? cZ(tb + ph) : c1;
         if (s < S && Math.abs(cb - (c0 + (c1 - c0) * s / S)) > .08) fine = true;
-        if ((ca - .5) * (cb - .5) < 0) { fine = true; let lo = ta, hi = tb; for (let q = 0; q < 7; q++) { const mid = (lo + hi) / 2; if ((cZ(mid + ph) - .5) * (ca - .5) > 0) lo = mid; else hi = mid; }
-          const tc = (lo + hi) / 2; if (tc - ta > 1e-6 && tb - tc > 1e-6) sub.push(tc); }
+        // границы: c = 0.5 (выступ) и край чистой зоны этого слоя (c = pure у слоя лавы, 1 − pure у другого) — там меняется цвет
+        const pz = pureAt(ta + ph), lv = pz > 0 ? [.5, lavaLayer ? pz : 1 - pz] : [.5], cut = [];
+        for (const L0 of lv) if ((ca - L0) * (cb - L0) < 0) { fine = true; let lo = ta, hi = tb; for (let q = 0; q < 9; q++) { const mid = (lo + hi) / 2; if ((cZ(mid + ph) - L0) * (ca - L0) > 0) lo = mid; else hi = mid; }
+          const tc = (lo + hi) / 2; if (tc - ta > 1e-6 && tb - tc > 1e-6) cut.push(tc); }
+        sub.push(...cut.sort((x, y) => x - y));
         if (s < S) sub.push(tb); ca = cb; }
       if (fine) ths.push(...sub); c0 = c1; }
     // где хорда между узлами отходит от формы больше 0.05 мм (дно желобка, гребень) — делим отрезок пополам, до 8 раз
@@ -1692,6 +1695,11 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
     ths.length = 0; ths.push(...thf);
     const ring = revolve((th) => outerF(th, zc) + off(th), (th) => sf.inner(th, zc), a, b, NT, 2, sf.phase ? () => ph : null, null, ths);
     const g = new Float32Array(ring.v.length / 3); for (let i = 0; i < g.length; i++) g[i] = gAt(Math.atan2(ring.v[3 * i + 1], ring.v[3 * i]));
+    // цвет — по треугольнику (по углу его середины): узлы стоят точно на краях чистых зон, и край цвета идёт по ним, а не
+    // посередине между узлами (по вершинам он встал бы на полпути и шёл бы ступеньками по сетке)
+    if (both && (typeof o.stepPure === 'function' || (o.stepPure ?? .15) > 0)) { const tg = new Float32Array(ring.t.length / 3);
+      for (let q = 0; q < tg.length; q++) { let x = 0, y = 0; for (let m = 0; m < 3; m++) { const v = 3 * ring.t[3 * q + m]; x += ring.v[v]; y += ring.v[v + 1]; } tg[q] = gAt(Math.atan2(y, x)); }
+      ring.tg = tg; }
     ring.g = g; ring.ring = true; out.push(ring);
   }
   // для экрана: полоски в 0.2 мм мельче пикселя и дают муар — показываем, как это видит глаз с расстояния: гладкую стенку
