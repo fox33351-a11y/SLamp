@@ -1590,6 +1590,7 @@ const maskRest = (shells, o) => { if (shells[0].g) for (const sh of shells) if (
 // Насколько утопленный слой прячется: при разнице выступов HIDE мм и больше он почти весь в тени соседей (оценка, не замер:
 // сопло 0.4, слой 0.2). Превью смешивает цвета по этой доле, а не показывает чистый цвет.
 const HIDE = .6;
+const MURAL_SPEED = 50; // мм/с — как у Orca «нависания» (bridge_speed U1), чтобы все наружные периметры шли одной скоростью
 const layered = o => (o.lavaOn ?? o.lava > 0) && o.lavaBlend === 'layers';
 // Растр по слоям (по умолчанию): каждый слой целиком белый или цвета лавы — в каждой точке; доля «лавовых» слоёв плавно
 // следует рисунку (упорядоченный растр Байера по 8 слоям: 1/8…8/8). С расстояния — мягкий переход, «Насыщенность» ограничивает
@@ -2695,7 +2696,7 @@ function splitByMask(sh, thr) {
 }
 
 function lamp3mf(parts, o, colors, remap = {}) { // remap: слот → номер пластика в файле (склейка и сжатие до 4 головок) // colors: { 1: '#rrggbb', 2: …, 3: …, 4: … }
-  const used = new Set(), objs = [], items = []; let id = 2, x = 0, y = 0, rowH = 0;
+  const used = new Set(), objs = [], items = [], muralIds = []; let id = 2, x = 0, y = 0, rowH = 0;
   const f = v => (Math.round(v * 1000) / 1000).toString();
   for (const [k, shells] of Object.entries(parts)) {
     // оболочки с меткой sep (наружная «кожа» растра) — отдельным объектом на том же месте: слайсер не протянет её цвет в стенку
@@ -2720,6 +2721,7 @@ function lamp3mf(parts, o, colors, remap = {}) { // remap: слот → номе
       base += sh.v.length / 3;
     }
     objs.push(`<object id="${id}" name="${k}${gname ? '-' + gname : ''}" type="model" pid="1" pindex="${(remap[partSlot(k)] ?? partSlot(k)) - 1}"><mesh><vertices>${vs.join('')}</vertices><triangles>${ts.join('')}</triangles></mesh></object>`);
+    if (['shade', 'sample', 'coupon'].includes(k)) muralIds.push([id, k + (gname ? '-' + gname : '')]); // пробники печатаются первыми — те же настройки
     ids.push(id++);
     }
     const bb = bbox(shells), n = k === 'leg' ? o.legN : 1;
@@ -2739,6 +2741,11 @@ function lamp3mf(parts, o, colors, remap = {}) { // remap: слот → номе
       '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>',
       '_rels/.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
       '3D/3dmodel.model': model,
+      // «Как Mural» (абажур и пробники): выступающий слой Orca местами считает нависанием и печатает медленнее (граница — зубцами по рельефу),
+      // валик ложится иначе — на стенке лесенки. Настройки объекта абажура: одна скорость наружного периметра, слой как у колец.
+      ...(muralIds.length && layered(o) && o.stepMode === 'both' ? { 'Metadata/model_settings.config': '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n' +
+        muralIds.map(([i, nm]) => `  <object id="${i}">\n    <metadata key="name" value="${nm}"/>\n    <metadata key="enable_overhang_speed" value="0"/>\n` +
+          `    <metadata key="outer_wall_speed" value="${MURAL_SPEED}"/>\n    <metadata key="layer_height" value="${(o.layerH || .2).toFixed(2)}"/>\n  </object>\n`).join('') + '</config>\n' } : {}),
     },
     slots: [...used].sort(),
   };
@@ -3775,7 +3782,7 @@ $('dl3mf').addEventListener('click', async () => {
     m.slots.map(i => `Пластик ${i} (${who} ${i}): ${fnames[i].join('; ')}, цвет ${plan.fcolors[i]}`).join('\n') +
     (plan.merged.length ? `\n\nПластиков больше 4 — склеено: ${plan.merged.map(([a, b]) => `«${names[a].split(',')[0]}» печатается пластиком ${plan.map[b]}`).join(', ')}. Хотите другой цвет основания — напечатайте его отдельно.` : '') +
     (layered(o) ? `\n\nПОСЛОЙНО: стенка собрана из колец толщиной в слой` + (o.stepMode === 'both' ? ` — нечётные пластиком ${plan.map[3]}, чётные пластиком ${plan.map[1]}. ` : ` — каждое кольцо покрашено пластиком ${plan.map[3]} или ${plan.map[1]} (растр по слоям, покраска уже в файле). `) +
-      `В слайсере высота слоя и первого слоя — ровно ${(o.layerH || .2).toFixed(2)} мм. ${o.stepMode !== 'both' ? '' : 'Покраска тут не нужна — цвет задан самими кольцами. '}` +
+      `В слайсере высота слоя и первого слоя — ровно ${(o.layerH || .2).toFixed(2)} мм. ${o.stepMode !== 'both' ? '' : 'Покраска тут не нужна — цвет задан самими кольцами. В файле для абажура уже прописаны высота слоя и одна скорость наружного периметра — 50 мм/с, без замедления на «нависаниях» (иначе выступающие слои местами печатаются медленнее и на стенке видны лесенки). Если слайсер спросит про настройки из файла — оставьте их. '}` +
       (r.parts.coupon ? `${o.stepMode === 'both' ? `Пробник выступа: 6 стаканчиков, номер — по точкам на дне (1–6), внизу виден цвет одних слоёв, вверху — других; выступ ${couponDepth(o).slice(0, 3).join(', ')} мм (точки 1, 2, 3) и ${couponDepth(o).slice(3).join(', ')} мм (точки 4, 5, 6). Выберите тот, где «утопленный» цвет почти не виден, а полосы не шершавые, и поставьте в «Выступ слоя».` : 'Пробник насыщенности: 6 стаканчиков, номер — по точкам на дне (1–6), переход снизу вверх, насыщенность 20, 35, 50% (точки 1, 2, 3) и 65, 80, 100% (точки 4, 5, 6) — выберите и поставьте в «Насыщенность».'}` : '') : '') +
     (o.seam ? `\n\nКАНАВКА ПОД ШОВ: сзади абажура (дальняя от вас сторона на столе, +Y) — желобок 0.4 мм. В OrcaSlicer: Качество → Шов → «Позиция шва» = «Сзади» (Back) или «Выровненный» (Aligned) — все швы встанут в желобок одной линией. Не поворачивайте модель на столе, иначе канавка уйдёт вбок. Там же «Scarf joint seam» вкл. — шов станет ещё незаметнее.` : '') +
     ((layered(o) && o.stepMode !== 'both') || (o.cpat && o.cpat !== 'vitrage' && !(o.cpat === 'japan' && o.jpFull)) ? `\n\nГЛУБИНА ЦВЕТА задана самой моделью: снаружи — тонкая «кожа» (${o.colorDepth} периметр${o.colorDepth > 1 ? 'а' : ''} по ${o.nozzle} мм) отдельным объектом «shade-skin», внутри — «сердечник» цвета «изнутри». Объекты стоят друг в друге — не двигайте и не объединяйте их. В слайсере ничего настраивать не нужно.` +
