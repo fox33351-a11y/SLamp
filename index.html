@@ -848,9 +848,10 @@ function kumiko(opt) {
 // ---------- НАСТОЛЬНАЯ ЛАМПА ----------
 // Тело вращения между rIn(θ,z) и rOut(θ,z) на [z0, z1]; rIn = null — сплошное, по оси.
 // phase(z) поворачивает кольца сетки: у закрученного рельефа линии сетки идут вдоль рёбер, без «лесенки».
-function revolve(rOut, rIn, z0, z1, NT = 120, NZ = 80, phase = null, zs = null) { // zs — свои высоты колец (иначе равномерно)
+function revolve(rOut, rIn, z0, z1, NT = 120, NZ = 80, phase = null, zs = null, ths = null) { // zs — свои высоты колец (иначе равномерно); ths — свои углы по кругу (возрастают, в [0, 2π))
   const s = new Shell(), O = [], I = [];
-  const ring = (z, f) => { const ph = phase ? phase(z) : 0; return Array.from({ length: NT }, (_, j) => { const th = 2 * PI * j / NT + ph, r = f(th, z); return s.add([r * C(th), r * S(th), z]); }); };
+  if (ths) NT = ths.length;
+  const ring = (z, f) => { const ph = phase ? phase(z) : 0; return Array.from({ length: NT }, (_, j) => { const th = (ths ? ths[j] : 2 * PI * j / NT) + ph, r = f(th, z); return s.add([r * C(th), r * S(th), z]); }); };
   if (zs) NZ = zs.length;
   for (let i = 0; i < NZ; i++) { const z = zs ? zs[i] : z0 + (z1 - z0) * i / (NZ - 1); O.push(ring(z, rOut)); if (rIn) I.push(ring(z, rIn)); }
   const T = NZ - 1;
@@ -1664,7 +1665,14 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
     // чистые зоны: где рисунок почти весь одного цвета, оба слоя этого цвета — утопленный сосед не подмешивает чужой цвет
     // ни снаружи, ни изнутри (иначе «чисто жёлтое» выходит оранжевым). pure = 0 — как раньше, строго через слой.
     const gAt = th => { const c = cK(th, zc), pure = pureAt(th); return c < pure ? 0 : c > 1 - pure ? 1 : lavaLayer ? 1 : 0; };
-    const ring = revolve((th) => outerF(th, zc) + off(th), (th) => sf.inner(th, zc), a, b, NT, 2, sf.phase ? () => sf.phase(zc) : null);
+    // край русла резче шага сетки (1.6 мм): между двумя узлами граница встала бы посередине и прыгала бы на целый шаг
+    // через несколько слоёв — лесенка. В каждый отрезок, где цвет переходит (c = 0.5), ставим узел точно на границу.
+    const ph = sf.phase ? sf.phase(zc) : 0, ths = [];
+    for (let j = 0, c0 = cK(ph, zc); j < NT; j++) { const t0 = TAU * j / NT, t1 = TAU * (j + 1) / NT, c1 = cK(t1 + ph, zc); ths.push(t0);
+      if ((c0 - .5) * (c1 - .5) < 0) { let lo = t0, hi = t1; for (let q = 0; q < 7; q++) { const mid = (lo + hi) / 2; if ((cK(mid + ph, zc) - .5) * (c0 - .5) > 0) lo = mid; else hi = mid; }
+        const tc = (lo + hi) / 2; if (tc - t0 > 1e-6 && t1 - tc > 1e-6) ths.push(tc); }
+      c0 = c1; }
+    const ring = revolve((th) => outerF(th, zc) + off(th), (th) => sf.inner(th, zc), a, b, NT, 2, sf.phase ? () => ph : null, null, ths);
     const g = new Float32Array(ring.v.length / 3); for (let i = 0; i < g.length; i++) g[i] = gAt(Math.atan2(ring.v[3 * i + 1], ring.v[3 * i]));
     ring.g = g; ring.ring = true; out.push(ring);
   }
