@@ -1751,6 +1751,8 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
     core.g = new Float32Array(core.v.length / 3).fill(inG); core.ring = true; // в превью её закрывает гладкая замена
     w.sep = 'skin';
     w.tg = tg; w.g = new Float32Array(w.v.length / 3).fill(inG); w.ring = true; w.lavaLayers = lav.size; out.push(w, core);
+  } else if (o.noRings || o.draft) { // черновик для экрана (и пока тянут ручку): гладкая стенка вместо колец по слою (7 млн треугольников и гигабайты памяти) — цвет рисует превью, кольца строятся перед скачиванием
+    const w = revolve((th, z) => outerF(th, z) + d / 2, sf.inner, z0, z1, sf.NT, Math.max(2, Math.round(sf.NZ * (z1 - z0) / sf.H)), sf.phase); w.ring = true; w.noRings = true; out.push(w);
   } else for (let k = 0; k < n; k++) {
     const a = Math.max(z0, base + k * L), b = Math.min(z1, base + (k + 1) * L), zc = (a + b) / 2, idx = Math.round((alignTop ? z1 - b : a) / L);
     // Цвета колец: пара (lo, hi) и доля f цвета hi (после контраста). Цвет j печатается слоями своей чётности: нечётные
@@ -3659,7 +3661,7 @@ function build() {
       $('howto').textContent = 'Панели печатаются лицом на стол без поддержек. Рассеиватель вклеивается изнутри (или рисовая бумага), панели склеиваются кромками, основание и кольцо держат шестигранник ровно. Внутрь — только светодиод.';
     } else if (state.mode === 'lamp') {
       $('dl3mf').hidden = false;
-      const o = lampOpts(), r = lampModel(o);
+      const o = lampOpts(), r = lampModel(o.stepMode === 'both' ? { ...o, noRings: true } : o); // «как Mural» на экране — черновик, кольца по слою — при скачивании
       result = { kind: 'lamp', r, o }; stepSummaries(o, r);
       showModel({ body: r.preview.body, shade: r.preview.shade, lamp: r.preview.glow, light: r.preview.light, H: r.info.height });
       placeHandles();
@@ -3959,17 +3961,20 @@ function planSlots(r, o, colors) {
 }
 // ошибка сборки (например, не хватило памяти) — не оставляем кнопку выключенной с «Собираю 3MF…» навсегда
 $('dl3mf').addEventListener('click', () => export3mf().finally(() => { pauseRender = false; }).catch(e => { $('dl3mf').disabled = false; $('status').textContent = `3MF не собрался: ${e.message}. Обновите страницу и попробуйте ещё раз; если не помогло — пришлите это сообщение.`; }));
+// полная модель для файла: на экране «как Mural» — черновик без колец по слою, кольца строятся только здесь
+const fullModel = () => result.o.draft || (result.r.parts.shade && result.r.parts.shade.some(s => s.noRings)) ? lampModel({ ...result.o, draft: false }) : result.r;
 async function export3mf() {
   if (!result || result.kind !== 'lamp') return;
-  const { r, o } = result, [cb, cs, cl] = colorsFor('lamp'), lava = o.lavaOn;
-  $('dl3mf').disabled = true; $('status').textContent = 'Собираю 3MF…'; pauseRender = true;
+  const o = result.o, [cb, cs, cl] = colorsFor('lamp'), lava = o.lavaOn;
+  $('dl3mf').disabled = true; $('status').textContent = 'Строю слои для печати и собираю 3MF…'; pauseRender = true;
   await new Promise(res => setTimeout(res, 30));
+  let r = fullModel();
   const cpc = colorsFor('lamp'), m4 = layered(o) && o.stepMode === 'both' && (o.muralN === 'zones' || o.muralN === 'grad' || o.muralN === 'mix'), mid = m4 ? [cpc[3], cpc[4]] : lava ? midColors(cs, cl, bandsFor(o).length - 1) : [], colors = o.cpat ? { 1: cpc[2], 2: cb, 3: cpc[1], 4: '#ffd27a', 5: cpc[3], 6: cpc[4] } : { 1: lava ? cl : cs, 2: cb, 3: cs, 4: '#ffd27a', 5: mid[0], 6: mid[1] };
   const names = o.cpat ? { 1: 'узор: цвет 2', 2: 'основание, стойка, кольцо, ножки, переходник, поддон, пробник посадок', 3: 'узор: цвет 1 (фон, каркас, сердечник стенки)', 4: 'цветная вставка', 5: 'узор: цвет 3', 6: 'узор: цвет 4' } : { 1: lava ? 'лава — полупрозрачный, светится' : (DECOR[o.kind] ? DECOR[o.kind].toLowerCase() : 'абажур — полупрозрачный'), 2: 'основание, стойка, кольцо, ножки, переходник, поддон, пробник посадок',
     3: DECOR[o.kind] ? `${DECOR[o.kind].toLowerCase()} — основной цвет` : 'абажур — корка вокруг лавы', 4: 'цветная вставка — полупрозрачный другого цвета', 5: 'средний цвет перехода (ближе к абажуру)', 6: 'средний цвет перехода (ближе к лаве)' };
   if (m4 && !o.cpat && o.muralN === 'mix') { names[3] = 'Смесь: пластик 1'; names[1] = 'Смесь: пластик 2'; names[5] = 'Смесь: пластик 3'; names[6] = 'Смесь: пластик 4'; }
   else if (m4 && !o.cpat) { names[5] = o.muralN === 'zones' ? 'Mural: фон, второй цвет' : 'Mural: цвет 2'; names[6] = o.muralN === 'zones' ? 'Mural: русла, второй цвет' : 'Mural: цвет 3'; }
-  const plan = planSlots(r, o, colors), m = lamp3mf(r.parts, o, plan.fcolors, plan.map), idle = () => new Promise(res => setTimeout(res, 300)); // паузы: сборщик мусора успевает освободить промежуточные строки
+  const plan = planSlots(r, o, colors), m = lamp3mf(r.parts, o, plan.fcolors, plan.map), hasCoupon = !!r.parts.coupon; r = null; const idle = () => new Promise(res => setTimeout(res, 300)); // паузы: сборщик мусора успевает освободить промежуточные строки
   await idle(); const zb = await makeZip(Object.entries(m.files).map(([f, t]) => [f, t, true])); await idle();
   const mf = new Uint8Array(await zb.arrayBuffer());
   const fnames = {}; for (const [sl, f] of Object.entries(plan.map)) if (plan.used.has(+sl) || plan.merged.some(x => x[0] === +sl)) (fnames[f] = fnames[f] || []).push(names[sl]);
@@ -3979,7 +3984,7 @@ async function export3mf() {
     (plan.merged.length ? `\n\nПластиков больше 4 — склеено: ${plan.merged.map(([a, b]) => `«${names[a].split(',')[0]}» печатается пластиком ${plan.map[b]}`).join(', ')}. Хотите другой цвет основания — напечатайте его отдельно.` : '') +
     (layered(o) ? `\n\nПОСЛОЙНО: стенка собрана из колец толщиной в слой` + (m4 && o.muralN === 'mix' ? ` — в каждой точке слой берёт один из 4 пластиков, доли по слоям дают цвет смеси. ` : o.stepMode === 'both' ? ` — нечётные пластиком ${plan.map[3]}, чётные пластиком ${plan.map[1]}. ` : ` — каждое кольцо покрашено пластиком ${plan.map[3]} или ${plan.map[1]} (растр по слоям, покраска уже в файле). `) +
       `В слайсере высота слоя и первого слоя — ровно ${(o.layerH || .2).toFixed(2)} мм. ${o.stepMode !== 'both' ? '' : 'Покраска тут не нужна — цвет задан самими кольцами. В файле для абажура уже прописаны высота слоя и одна скорость наружного периметра — 50 мм/с, без замедления на «нависаниях» (иначе выступающие слои местами печатаются медленнее и на стенке видны лесенки). Если слайсер спросит про настройки из файла — оставьте их. '}` +
-      (r.parts.coupon ? `${o.stepMode === 'both' ? `Пробник выступа: 6 стаканчиков, номер — по точкам на дне (1–6), внизу виден цвет одних слоёв, вверху — других; выступ ${couponDepth(o).slice(0, 3).join(', ')} мм (точки 1, 2, 3) и ${couponDepth(o).slice(3).join(', ')} мм (точки 4, 5, 6). Выберите тот, где «утопленный» цвет почти не виден, а полосы не шершавые, и поставьте в «Выступ слоя».` : 'Пробник насыщенности: 6 стаканчиков, номер — по точкам на дне (1–6), переход снизу вверх, насыщенность 20, 35, 50% (точки 1, 2, 3) и 65, 80, 100% (точки 4, 5, 6) — выберите и поставьте в «Насыщенность».'}` : '') : '') +
+      (hasCoupon ? `${o.stepMode === 'both' ? `Пробник выступа: 6 стаканчиков, номер — по точкам на дне (1–6), внизу виден цвет одних слоёв, вверху — других; выступ ${couponDepth(o).slice(0, 3).join(', ')} мм (точки 1, 2, 3) и ${couponDepth(o).slice(3).join(', ')} мм (точки 4, 5, 6). Выберите тот, где «утопленный» цвет почти не виден, а полосы не шершавые, и поставьте в «Выступ слоя».` : 'Пробник насыщенности: 6 стаканчиков, номер — по точкам на дне (1–6), переход снизу вверх, насыщенность 20, 35, 50% (точки 1, 2, 3) и 65, 80, 100% (точки 4, 5, 6) — выберите и поставьте в «Насыщенность».'}` : '') : '') +
     (m4 && o.muralN === 'mix' ? `\n\nСМЕСЬ: цвет складывается из тонких слоёв 4 пластиков, как в FullSpectrum. Слой 0.08–0.12 мм (толще — видны полосы), в генераторе тот же «Слой». Лучше всего смешиваются светлые и полупрозрачные пластики; насыщенный цвет из бледных не соберётся — превью показывает, что выйдет на самом деле.` : '') +
     (o.seam ? `\n\nКАНАВКА ПОД ШОВ: сзади абажура (дальняя от вас сторона на столе, +Y) — желобок 0.4 мм. В OrcaSlicer: Качество → Шов → «Позиция шва» = «Сзади» (Back) или «Выровненный» (Aligned) — все швы встанут в желобок одной линией. Не поворачивайте модель на столе, иначе канавка уйдёт вбок. Там же «Scarf joint seam» вкл. — шов станет ещё незаметнее.` : '') +
     ((layered(o) && o.stepMode !== 'both') || (o.cpat && o.cpat !== 'vitrage' && !(o.cpat === 'japan' && o.jpFull)) ? `\n\nГЛУБИНА ЦВЕТА задана самой моделью: снаружи — тонкая «кожа» (${o.colorDepth} периметр${o.colorDepth > 1 ? 'а' : ''} по ${o.nozzle} мм) отдельным объектом «shade-skin», внутри — «сердечник» цвета «изнутри». Объекты стоят друг в друге — не двигайте и не объединяйте их. В слайсере ничего настраивать не нужно.` +
@@ -4006,7 +4011,7 @@ $('dl').addEventListener('click', async () => {
     name = `kumiko-${state.pattern}-${n}.zip`;
     readme = `Кумико-фонарь: узор ${KUMIKO_NAMES[state.pattern]}, граней ${n}.\nПечатать: panel.stl × ${n}, diffuser.stl × ${n}, base.stl × 1, top.stl × 1.\nПанели — лицом на стол, без поддержек. Внутрь — только светодиод.\n`;
   } else if (result.kind === 'lamp') {
-    const p = result.r.parts, o = result.o;
+    const p = fullModel().parts, o = result.o;
     for (const [k, sh] of Object.entries(p)) zip.file(`${k}.stl`, toSTL(sh));
     name = `lamp-${o.kind}-${o.socket}.zip`;
     readme = `Лампа: ${Object.keys(p).map(k => `${k}.stl × ${k === 'leg' ? o.legN : 1}`).join(', ')}.\n${$('howto').textContent}\n`;
