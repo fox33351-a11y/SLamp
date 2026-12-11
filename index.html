@@ -4084,15 +4084,25 @@ async function saveBlob(blob, name, btn, what) {
 // Свой zip на встроенном сжатии браузера: JSZip жмёт кусками по таймеру, и во фоновой вкладке это минуты.
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crcRun = (d, c) => { for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); return c; }, crc32 = d => (crcRun(d, 0xFFFFFFFF) ^ 0xFFFFFFFF) >>> 0;
-async function deflateRaw(d) { return new Uint8Array(await new Response(new Blob(Array.isArray(d) ? d : [d]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); }
+// сжатие без Response: в части браузеров и песочниц Response(поток).blob() падает с «Failed to fetch».
+// Пишем в CompressionStream и читаем выход сами; сжатое копится кусками в Blob. next() отдаёт Uint8Array или null.
+async function deflatePieces(next) {
+  const cs = new CompressionStream('deflate-raw'), w = cs.writable.getWriter(), r = cs.readable.getReader(), blobs = []; let buf = [];
+  const rd = (async () => { for (;;) { const { done, value } = await r.read(); if (done) break; buf.push(value); if (buf.length >= 256) { blobs.push(new Blob(buf)); buf = []; } } })();
+  const wr = (async () => { for (let u; (u = next()) !== null;) await w.write(u); await w.close(); })();
+  await Promise.all([wr, rd]); blobs.push(new Blob(buf)); return new Blob(blobs);
+}
+async function deflateRaw(d) { const a = Array.isArray(d) ? d : [d], enc = new TextEncoder(); let i = 0;
+  return new Uint8Array(await (await deflatePieces(() => i < a.length ? (typeof a[i] === 'string' ? enc.encode(a[i++]) : a[i++]) : null)).arrayBuffer()); }
 async function makeZip(files) { // files: [[имя, Uint8Array|string, сжимать?]]
   const enc = new TextEncoder(), parts = [], central = []; let off = 0;
   for (const [name, raw, pack] of files) {
     let data, crc, body; const nm = enc.encode(name);
     if (Array.isArray(raw)) { // огромная модель кусками: CRC и сжатие по кускам, без одного массива на сотни МБ
       // поток: кусок → байты → CRC → сжатие, кусок сразу отпускается; сжатое копится в Blob, а не в одном массиве
-      let c = 0xFFFFFFFF, n = 0, i = 0; const src = new ReadableStream({ pull(ctl) { if (i >= raw.length) return ctl.close(); const u = enc.encode(raw[i]); raw[i++] = null; c = crcRun(u, c); n += u.length; ctl.enqueue(u); } });
-      body = await new Response(src.pipeThrough(new CompressionStream('deflate-raw'))).blob(); crc = (c ^ 0xFFFFFFFF) >>> 0; data = { length: n };
+      let c = 0xFFFFFFFF, n = 0, i = 0;
+      body = await deflatePieces(() => { if (i >= raw.length) return null; const u = enc.encode(raw[i]); raw[i++] = null; c = crcRun(u, c); n += u.length; return u; });
+      crc = (c ^ 0xFFFFFFFF) >>> 0; data = { length: n };
     } else { data = typeof raw === 'string' ? enc.encode(raw) : raw; crc = crc32(data); body = pack && typeof CompressionStream !== 'undefined' ? await deflateRaw(data) : data; }
     const method = body === data ? 0 : 8;
     const h = new DataView(new ArrayBuffer(30)); // локальный заголовок
