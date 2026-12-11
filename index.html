@@ -200,7 +200,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       <div class="field" data-tiers><label for="l-tierFlare">Расширение яруса <output id="o-l-tierFlare"></output></label><input type="range" id="l-tierFlare" min="0" max="0.3" step="0.01" value="0.12"></div>
       <div class="field" data-s="bulb"><span class="lbl">Абажур держится</span>
         <div class="seg" id="l-lock" role="group" aria-label="Крепление абажура">
-          <button data-v="ring" aria-pressed="true">Кольцом патрона</button><button data-v="bayonet" aria-pressed="false">Поворотным замком</button><button data-v="core" aria-pressed="false">Замок с прижимом</button>
+          <button data-v="ring" aria-pressed="true">Кольцом патрона</button><button data-v="bayonet" aria-pressed="false">Поворотным замком</button><button data-v="core" aria-pressed="false">Замок с прижимом</button><button data-v="flat" aria-pressed="false">Плоский замок (без поддержек)</button>
         </div></div>
       <div class="field" id="f-lockFit" data-s="bulb"><label for="l-lockFit">Натяг замка <output id="o-l-lockFit"></output></label><input type="range" id="l-lockFit" min="0" max="0.5" step="0.05" value="0.2"><span class="note">Абажур лежит дном на широком фланце, штифты притягивают его вниз — не качается. Туго — уменьшите, болтается — прибавьте; проверьте на пробнике посадок.</span></div>
       <div class="field" data-hole><label for="l-hole">Отверстие под патрон <output id="o-l-hole"></output></label><input type="range" id="l-hole" min="20" max="120" step="0.5" value="40.5"></div>
@@ -1205,6 +1205,37 @@ function coreFemale(rIn, fit = CORE.fit) {
   }
   return slottedTube(rIn, rIn + wall, 0, h, holes);
 }
+// Плоский замок (без поддержек): все детали — плоские фигуры. В дне абажура — отверстие с тремя вырезами, на верхней стороне
+// дна у каждого выреза — подъём (ступени) и упор. Кольцо с ушками (печать ушками на стол) стоит на шайбе на высоте дна;
+// абажур опускают ушками в вырезы и поворачивают: ушки заезжают на подъём и прижимают дно к шайбе.
+const FLAT = { T0: 3, lug: 2.5, gap: .3, ramp: .4, fit: .2, travel: 45, lugW: 24, stop: 6, steps: 8 };
+function flatDims(o) {
+  const nutR = SOCKETS[o.socket].ring / 2, rs = nutR + 1.5, rL = rs + 6;
+  return { rh: o.hole / 2, rs, rL, rH: rs + FLAT.gap, rR: rL + 1.5 };
+}
+const sectorPath = (r0, r1, a0, a1, n = 24) => { const p = [];
+  for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; p.push([r1 * cos(a), r1 * sin(a)]); }
+  for (let i = n; i >= 0; i--) { const a = a0 + (a1 - a0) * i / n; p.push([r0 * cos(a), r0 * sin(a)]); }
+  return toPath(p); };
+// дно абажура в зоне замка (координаты абажура, z = 0 — низ дна)
+function flatFloor(o, fit = FLAT.fit) {
+  const { rH, rL, rR } = flatDims(o), { T0, ramp, travel, lugW, stop, steps } = FLAT, d = Math.PI / 180, lh = lugW / 2 * d, nh = lh + 2 * d;
+  const notches = [0, 1, 2].map(k => sectorPath(rH - 1, rL + .5, TAU * k / 3 - nh, TAU * k / 3 + nh, 8));
+  const out = extrude(treePolys(clip(ClipperLib.ClipType.ctDifference, [ngon(160, rR, 0)], notches.concat([ngon(160, rH, 0)]))), 0, T0 - ramp);
+  const r0 = rH, r1 = rR - .01, rampEnd = travel * d - lh, full = travel * d + lh;
+  for (let k = 0; k < 3; k++) { const c = TAU * k / 3;
+    for (let i = 0; i < steps; i++) { const a0 = nh + (rampEnd - nh) * i / steps, a1 = nh + (rampEnd - nh) * (i + 1) / steps;
+      out.push(...extrude(treePolys(clip(ClipperLib.ClipType.ctUnion, [sectorPath(r0, r1, c + a0, c + a1, 4)])), 0, T0 - ramp + (ramp + fit) * (i + 1) / steps)); }
+    out.push(...extrude(treePolys(clip(ClipperLib.ClipType.ctUnion, [sectorPath(r0, r1, c + rampEnd, c + full, 12)])), 0, T0 + fit));
+    out.push(...extrude(treePolys(clip(ClipperLib.ClipType.ctUnion, [sectorPath(r0, r1, c + full, c + full + stop * d, 4)])), 0, T0 + FLAT.lug)); }
+  return out;
+}
+// кольцо с ушками в положении печати: пластина с ушками на столе, сверху — проставка высотой T0
+function flatLugRing(o) {
+  const { rh, rs, rL } = flatDims(o), lh = FLAT.lugW / 2 * Math.PI / 180;
+  const plate = treePolys(clip(ClipperLib.ClipType.ctDifference, [ngon(160, rs, 0)].concat([0, 1, 2].map(k => sectorPath(rs - 1, rL, TAU * k / 3 - lh, TAU * k / 3 + lh, 8))), [ngon(120, rh, 0)]));
+  return extrude(plate, 0, FLAT.lug).concat([cyl(rh, rs, 0, FLAT.lug + FLAT.T0, 160)]);
+}
 // переходник: фланец под дно абажура (зажат кольцом патрона) + трубка со штифтами
 function coreAdapter(hole, tubeOut, Rfl) {
   const { flange, ht, P } = CORE;
@@ -1657,6 +1688,14 @@ function vaseShade(o) {
     for (const sg of [-1, 1]) shells.push(...at(extrude([{ outer: rect(holeR - 2.2, -3, holeR + .5, 3), holes: [] }], 0, FL), [[sg, 0, 0, 0], [0, sg, 0, 0], [0, 0, 1, 0]]));
     slope = Math.max(slope, overhang((th, z) => funnel(z), H, FL, H, o.draft));
     floorIn = holeR; extra.rimGap = sf.innerMax(H) - topIn;
+  } else if (o.shadeLock === 'flat') {
+    const D = flatDims(o);
+    shells.push(...flatFloor(o, o.lockFit ?? FLAT.fit));
+    floorIn = D.rR - .5;
+    const Rfl = Math.max(D.rR + 3, Math.min(D.rs + 22, sf.innerMin(0) - 1.5)), washer = cyl(D.rh, Rfl, 0, 2.5, 160), ring = flatLugRing(o);
+    extra.adapter = [washer].concat(at(ring, T(Rfl + D.rL + 6, 0, 0))); // в файле: шайба и кольцо рядом, кольцо ушками на стол
+    extra.adapterView = [washer].concat(at(ring, flipZ(2.5 + FLAT.lug + FLAT.T0))); // в сборке: кольцо проставкой вниз на шайбе
+    extra.shadeLift = 2.5; extra.coreR = Rfl;
   } else if (o.shadeLock === 'core') {
     const sk = SOCKETS[o.socket], tubeOut = sk.ring / 2 + 1 + 2.4, rIn = tubeOut + BAY.gap;
     shells.push(coreFemale(rIn, o.lockFit ?? CORE.fit));
@@ -2678,6 +2717,11 @@ function fitTest(o) {
     out.push(...at([coreFemale(rIn, o.lockFit ?? CORE.fit), cyl(rIn + BAY.wall - .5, ro, 0, 2.5, 160)], T(dx, 0, 0)));
     out.push(...at(coreAdapter(o.hole, tubeOut, ro), T(dx, 2 * ro + 8, 0)));
   }
+  if (o.shadeLock === 'flat' && o.socket !== 'module') { // кусок дна абажура с замком, шайба и кольцо с ушками
+    const D = flatDims(o), ro = D.rR + 5, dx = -2 * (ro + 8);
+    out.push(...at(flatFloor(o, o.lockFit ?? FLAT.fit).concat([cyl(D.rR - .5, ro, 0, 2.5, 160)]), T(dx, 0, 0)));
+    out.push(...at([cyl(D.rh, ro, 0, 2.5, 160)], T(dx, 2 * ro + 8, 0)), ...at(flatLugRing(o), T(dx + 2 * ro + 8, 2 * ro + 8, 0)));
+  }
   // щель ступицы и кусочек ножки той же толщины, тот же зазор
   const lt = o.legT || 6, gap = .4, blk = treePolys(clip(ClipperLib.ClipType.ctDifference, [rect(0, 0, 26, lt + gap + 8)], [rect(4, 4, 30, 4 + lt + gap)]));
   out.push(...at(extrude(blk, 0, 12), T(2 * (sockR + BAY.wall + 8) - 13, -(sockR + BAY.wall + 30), 0)));
@@ -2833,7 +2877,7 @@ function lampModel(o) {
     const [hd, hh] = sock.body, shoulder = top[2] + hh * .55;                // плечо патрона, на нём лежит шайба/дно
     preview.body.push(transformShell(cyl(4, hd / 2, 0, hh, 48), T(top[0], top[1], top[2])));
     const lift = v.extra.adapter ? v.extra.shadeLift : 0;
-    if (v.extra.adapter) preview.body.push(...at(v.extra.adapter, T(top[0], top[1], shoulder)));
+    if (v.extra.adapter) preview.body.push(...at(v.extra.adapterView || v.extra.adapter, T(top[0], top[1], shoulder)));
     preview.shade = at(v.shade.concat(v.extra.insert || []), T(top[0], top[1], shoulder + lift)); info.anchors = { shade: [top[0], top[1], shoulder + lift], H: v.sf.H };
     const bz = top[2] + hh + sock.bulb.len * .45;
     preview.glow = [transformShell(revolve((th, z) => sock.bulb.r * Math.sqrt(Math.max(.02, 1 - ((z - sock.bulb.len * .5) / (sock.bulb.len * .5)) ** 2)) , null, 0, sock.bulb.len, 48, 40), T(top[0], top[1], top[2] + hh - 5))];
@@ -2868,7 +2912,7 @@ function seatedLamp(o, parts, preview, info, warn) {
   if (bulb) {
     const [hd, hh] = sock.body, bottom = seat - hh * .55;
     preview.body.push(transformShell(cyl(4, hd / 2, 0, hh, 48), T(0, 0, bottom)));
-    if (v.extra.adapter) preview.body.push(...at(v.extra.adapter, T(0, 0, seat)));
+    if (v.extra.adapter) preview.body.push(...at(v.extra.adapterView || v.extra.adapter, T(0, 0, seat)));
     preview.glow = [transformShell(revolve((th, z) => sock.bulb.r * Math.sqrt(Math.max(.02, 1 - ((z - sock.bulb.len * .5) / (sock.bulb.len * .5)) ** 2)), null, 0, sock.bulb.len, 48, 40), T(0, 0, bottom + hh - 5))];
     preview.light = [0, 0, bottom + hh + sock.bulb.len * .45];
     bulbCheck(o, v.sf, sock, sock.body[1] * .45 - 5 - lift, warn);
@@ -3017,7 +3061,7 @@ function lamp3mf(parts, o, colors, remap = {}) { // remap: слот → номе
   };
 }
 
-if (typeof module !== 'undefined') module.exports = { mixWeights, mixLut, lin, parseSTL, meshTable, CAST, castKit, MOIRE, moireN, moireMask, lavaField, SEAM, seamCut, couponDepth, CUTS, cutMask, perforate, RELIEF_PAL, natural, SCENES, SC_PAL, sceneField, JP, JP_PAL, jpField, jupiterField, vortexField, VIT, CPATS, KNIT_MOTIFS, TC_SLOT, patternWall, clusterTab, clusterT, ditherCells, COUPON, LIPS, layered, PRINTERS, DECOR, bandsFor, splitByMask, lamp3mf, partSlot, lampModel, fitTest, PEDESTALS, solidSlope, shadeSurface, insertSleeve, INSERT, SOCKETS, PROFILES, PATTERNS, SECTIONS, STEMS, BASES, LEGS, CURVES, BAY, bayonetFemale, bayonetPins, slottedTube, sweep, CORE, coreFemale, coreAdapter };
+if (typeof module !== 'undefined') module.exports = { mixWeights, mixLut, lin, parseSTL, meshTable, CAST, castKit, MOIRE, moireN, moireMask, lavaField, SEAM, seamCut, couponDepth, CUTS, cutMask, perforate, RELIEF_PAL, natural, SCENES, SC_PAL, sceneField, JP, JP_PAL, jpField, jupiterField, vortexField, VIT, CPATS, KNIT_MOTIFS, TC_SLOT, patternWall, clusterTab, clusterT, ditherCells, COUPON, LIPS, layered, PRINTERS, DECOR, bandsFor, splitByMask, lamp3mf, partSlot, lampModel, fitTest, PEDESTALS, solidSlope, shadeSurface, insertSleeve, INSERT, SOCKETS, PROFILES, PATTERNS, SECTIONS, STEMS, BASES, LEGS, CURVES, BAY, bayonetFemale, bayonetPins, slottedTube, sweep, CORE, coreFemale, coreAdapter, FLAT, flatDims, flatFloor, flatLugRing };
 
 </script>
 <script>
@@ -3369,7 +3413,7 @@ function lampOpts() {
       || ('hole' in d && ((!bulb && o.kind === 'lamp') || decor));
   }
   for (const el of document.querySelectorAll('#g-lamp [data-light]')) el.hidden = decor;
-  if (o.shadeLock !== 'core') $('f-lockFit').hidden = true;
+  if (o.shadeLock !== 'core' && o.shadeLock !== 'flat') $('f-lockFit').hidden = true;
   $('st-2').querySelector('.st-t').textContent = decor ? 'Форма' : 'Абажур';
   for (const el of document.querySelectorAll('#g-lamp [data-sup]')) if (!el.dataset.sup.split(' ').includes(o.support)) el.hidden = true;
   // основание: галерея — когда оно есть; редактор — когда выбрана «своя форма»
@@ -3845,9 +3889,9 @@ function build() {
       const shadeHow = o.socket === 'module' && sup === 'stem' ? 'абажур — макушкой на стол (уже повёрнут в файле)' : 'абажур — дном на стол';
       $('howto').textContent = `Печать без поддержек: ${shadeHow}` + ({ stem: `, стойка и ${legs ? 'ступица — стоя, ножки — лёжа' : 'основание — стоя, провод выходит в канавке на дне'}`, pedestal: ', основание — стоя, провод выходит в канавке на дне', stand: ', кольцо — стоя, ножки — лёжа; ножки вставляются в пазы кольца, провод идёт вдоль ножки' }[sup] || '') +
         (r.parts.adapter ? ', переходник — шайбой на стол' : '') + '. ' +
-        (o.socket !== 'module' ? `Патрон ${sock.name}${sup === 'stand' ? '' : ' с трубкой M10×1'}: ${sup === 'pedestal' ? 'корпус патрона садится в гнездо основания, трубка вкручивается в отверстие под ним' : sup === 'stand' ? 'патрон висит на дне абажура внутри кольца' : 'трубка вкручивается в верх стойки'}, абажур ${o.shadeLock === 'core' ? 'ложится дном на фланец переходника (переходник зажат кольцом патрона) и поворотом притягивается к нему — не качается' : o.shadeLock === 'bayonet' ? 'поворачивается на переходнике, который зажат кольцом патрона' : 'зажимается кольцом патрона'}. Сверьте отверстие с вашим патроном. ` : '') +
+        (o.socket !== 'module' ? `Патрон ${sock.name}${sup === 'stand' ? '' : ' с трубкой M10×1'}: ${sup === 'pedestal' ? 'корпус патрона садится в гнездо основания, трубка вкручивается в отверстие под ним' : sup === 'stand' ? 'патрон висит на дне абажура внутри кольца' : 'трубка вкручивается в верх стойки'}, абажур ${o.shadeLock === 'flat' ? 'ставится дном на шайбу так, чтобы ушки кольца прошли в вырезы дна, и поворачивается до упора: ушки заезжают на подъём и прижимают дно (шайба и кольцо с ушками зажаты кольцом патрона; все детали замка плоские — печать без поддержек, кольцо — ушками на стол)' : o.shadeLock === 'core' ? 'ложится дном на фланец переходника (переходник зажат кольцом патрона) и поворотом притягивается к нему — не качается' : o.shadeLock === 'bayonet' ? 'поворачивается на переходнике, который зажат кольцом патрона' : 'зажимается кольцом патрона'}. Сверьте отверстие с вашим патроном. ` : '') +
         (sup === 'stem' && o.joint === 'bayonet' ? 'Стойка вставляется в основание и поворачивается до щелчка — замок держит её без клея. ' : '') +
-        (o.wallMode !== 'smooth' ? (o.socket === 'module' || o.shadeLock === 'bayonet' || o.lavaOn
+        (o.wallMode !== 'smooth' ? (o.socket === 'module' || o.shadeLock !== 'ring' || o.lavaOn
           ? 'Абажур — обычной печатью: внутри у него ' + (o.socket === 'module' ? 'воронка под модуль' : o.lavaOn ? 'глыбы лавы толще стенки' : 'гнездо замка') + ', режим вазы их выбросит. '
           : 'Абажур можно печатать в режиме вазы (Spiral vase): стенка тонкая и ровная, дно с отверстием под патрон печатается сплошным. ') : '') +
         'Только светодиодные лампы: PLA плавится от тепла.';
