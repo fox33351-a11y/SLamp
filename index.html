@@ -78,6 +78,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none }
 .vtools { position: absolute; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); }
 .vtools .seg { background: var(--panel) }
+#k-pattern { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)) }
 .sub { font: 600 13px var(--font-display); letter-spacing: .04em; margin: 6px 0 0; color: var(--accent) }
 .curve { width: 100%; height: 150px; display: block; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); touch-action: none; cursor: crosshair }
 .row select { flex: 1; width: auto; min-width: 0 }
@@ -118,7 +119,11 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
     <section class="group" id="g-kumiko">
       <div class="field"><span class="lbl">Узор</span>
         <div class="seg" id="k-pattern" role="group" aria-label="Узор">
-          <button data-v="kikko" aria-pressed="true">Киккō</button><button data-v="asanoha" aria-pressed="false">Асаноха</button><button data-v="kagome" aria-pressed="false">Кагомэ</button>
+          <button data-v="kikko" aria-pressed="true">Киккō</button><button data-v="asanoha" aria-pressed="false">Асаноха</button><button data-v="kagome" aria-pressed="false">Кагомэ</button><button data-v="masu" aria-pressed="false">Масу</button><button data-v="yotsume" aria-pressed="false">Ёцумэ</button><button data-v="uroko" aria-pressed="false">Уроко</button><button data-v="hishi" aria-pressed="false">Хиси</button><button data-v="shippo" aria-pressed="false">Сиппо</button><button data-v="seigaiha" aria-pressed="false">Сэйгайха</button><button data-v="voronoi" aria-pressed="false">Вороной</button>
+        </div></div>
+      <div class="field"><span class="lbl">Рассеиватель</span>
+        <div class="seg" id="k-diff" role="group" aria-label="Рассеиватель">
+          <button data-v="built" aria-pressed="true" title="Полупрозрачная «бумага» 0.6 мм печатается в ячейках вместе с панелью вторым пластиком — клеить ничего не надо">Печатать вместе (2 пластика)</button><button data-v="glue" aria-pressed="false" title="Как раньше: отдельный лист 0.6 мм, вклеивается изнутри">Вклеить отдельно</button>
         </div></div>
       <div class="field"><span class="lbl">Граней</span>
         <div class="seg" id="k-sides" role="group" aria-label="Граней">
@@ -784,6 +789,63 @@ function patternSegments(name, w, h, r) {
         seg.push([t[0], t[1]], [t[1], t[2]], [t[2], t[0]], [t[0], g], [t[1], g], [t[2], g]);
       }
     }
+  } else if (name === 'masu') { // масугата: квадраты, в каждом — квадрат вдвое меньше на уголках-диагоналях
+    const q = 2 * r, n = Math.ceil(Math.max(w, h) / q / 2) + 2;
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const x0 = cx + i * q - q / 2, y0 = cy + j * q - q / 2, sq = (a, b, c, d) => seg.push([[a, b], [c, b]], [[c, b], [c, d]], [[c, d], [a, d]], [[a, d], [a, b]]);
+      sq(x0, y0, x0 + q, y0 + q); sq(x0 + q / 4, y0 + q / 4, x0 + 3 * q / 4, y0 + 3 * q / 4);
+      for (const [u, w2] of [[0, 0], [1, 0], [1, 1], [0, 1]]) seg.push([[x0 + u * q, y0 + w2 * q], [x0 + q / 4 + u * q / 2, y0 + q / 4 + w2 * q / 2]]); // уголки держат внутренний квадрат
+    }
+  } else if (name === 'yotsume') { // ёцумэ: решётка под 45°, в каждом узле — квадрат («четыре глаза» вокруг узла)
+    const q = 1.6 * r, R = Math.hypot(w, h), n = Math.ceil(R / q) + 2;
+    for (const a of [PI / 4, -PI / 4]) { const ux = C(a), uy = S(a);
+      for (let k = -n; k <= n; k++) { const px = cx - uy * k * q, py = cy + ux * k * q; seg.push([[px - ux * R, py - uy * R], [px + ux * R, py + uy * R]]); } }
+    const d = q / Math.SQRT2, m = Math.ceil(R / d) + 2;
+    for (let i = -m; i <= m; i++) for (let j = -m; j <= m; j++) { if (((i + j) % 2 + 2) % 2) continue; // узлы решётки — где i + j чётно
+      const x0 = cx + i * d, y0 = cy + j * d, e = q / 5; // квадрат вокруг узла: диагонали проходят через его углы — держится, и вокруг узла 4 «глаза»
+      seg.push([[x0 - e, y0 - e], [x0 + e, y0 - e]], [[x0 + e, y0 - e], [x0 + e, y0 + e]], [[x0 + e, y0 + e], [x0 - e, y0 + e]], [[x0 - e, y0 + e], [x0 - e, y0 - e]]); }
+  } else if (name === 'uroko') { // уроко, «чешуя»: сетка равносторонних треугольников — три семейства прямых через общие узлы
+    const d = r * Math.sqrt(3), R = Math.hypot(w, h);
+    for (const ang of [0, 60, 120]) { const a = ang * PI / 180, ux = C(a), uy = S(a), n = Math.ceil(R / d) + 1;
+      for (let k = -n; k <= n; k++) { const px = cx - uy * k * d, py = cy + ux * k * d; seg.push([[px - ux * R, py - uy * R], [px + ux * R, py + uy * R]]); } }
+  } else if (name === 'hishi') { // хиси, «ромбы»: сетка ромбов, в каждом ромб вдвое меньше на перемычках к вершинам
+    const a = 1.1 * r, b = a * Math.sqrt(3), n = Math.ceil(Math.max(w, h) / a) + 2;
+    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+      const x0 = cx + i * 2 * a + (Math.abs(j) % 2 ? a : 0), y0 = cy + j * b;
+      if (x0 < -3 * a || x0 > w + 3 * a || y0 < -2 * b || y0 > h + 2 * b) continue;
+      const rh = k => [[x0 - k * a, y0], [x0, y0 + k * b], [x0 + k * a, y0], [x0, y0 - k * b]], P = rh(1), Q = rh(.45);
+      for (let q = 0; q < 4; q++) seg.push([P[q], P[(q + 1) % 4]], [Q[q], Q[(q + 1) % 4]], [P[q], Q[q]]);
+    }
+  } else if (name === 'shippo') { // сиппо, «семь сокровищ»: круги на квадратной сетке с шагом R·√2 — соседние пересекаются «линзами»
+    const R = 1.1 * r, q = R * Math.SQRT2, n = Math.ceil(Math.max(w, h) / q / 2) + 2, N = 48;
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const x0 = cx + i * q, y0 = cy + j * q;
+      if (x0 < -2 * R || x0 > w + 2 * R || y0 < -2 * R || y0 > h + 2 * R) continue;
+      seg.push(Array.from({ length: N + 1 }, (_, k) => [x0 + R * C(2 * PI * k / N), y0 + R * S(2 * PI * k / N)])); } // ломаная целиком: смещение Clipper в разы быстрее
+  } else if (name === 'seigaiha') { // сэйгайха, «волны»: ряды чешуек из 3 дуг; задние дуги скрыты передними чешуйками, стебелёк по оси держит внутренние дуги
+    const R = 1.3 * r, sx = 2 * R, sy = R / 2, n = Math.ceil(h / sy / 2) + 3, m = Math.ceil(w / sx / 2) + 2, N = 40;
+    const centers = []; for (let j = -n; j <= n; j++) for (let i = -m; i <= m; i++) centers.push([cx + i * sx + (Math.abs(j) % 2 ? R : 0), cy + j * sy, j]);
+    // чешуйка — верхний полукруг; передние — ряды ниже (меньше y), они закрывают задние
+    // закрыть могут только 2 ряда ниже и соседи по x
+    const hidden = (x, y, j) => centers.some(([px, py, pj]) => pj < j && pj >= j - 2 && Math.abs(x - px) < R && (x - px) ** 2 + (y - py) ** 2 < R * R * .999 && y > py - 1e-9);
+    for (const [x0, y0, j] of centers) { if (x0 < -2 * R || x0 > w + 2 * R || y0 < -2 * R || y0 > h + 2 * R) continue;
+      for (const k of [1, 2 / 3, 1 / 3]) { let run = []; const P = q => [x0 + k * R * C(PI * q / N), y0 + k * R * S(PI * q / N)];
+        for (let q = 0; q < N; q++) { const am = PI * (q + .5) / N; // видимые куски дуги — ломаными
+          if (!hidden(x0 + k * R * C(am), y0 + k * R * S(am), j)) { if (!run.length) run.push(P(q)); run.push(P(q + 1)); }
+          else { if (run.length > 1) seg.push(run); run = []; } }
+        if (run.length > 1) seg.push(run); }
+      seg.push([[x0, y0], [x0, y0 + R]]); }
+  } else if (name === 'voronoi') { // не японский: ячейки Вороного (как пена, трещины глазури) — точки на треугольной сетке со сдвигом 35%
+    const q = 1.7 * r, rnd = mulberry32(7), pts = [], n = Math.ceil(Math.max(w, h) / q) + 3;
+    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const x = cx + (i + (j & 1) / 2) * q + (rnd() - .5) * .7 * q, y = cy + j * q * .866 + (rnd() - .5) * .7 * q;
+      if (x > -2 * q && x < w + 2 * q && y > -2 * q && y < h + 2 * q) pts.push([x, y]); }
+    for (const p of pts) { if (p[0] < -q || p[0] > w + q || p[1] < -q || p[1] > h + q) continue;
+      let poly = [[p[0] - 3 * q, p[1] - 3 * q], [p[0] + 3 * q, p[1] - 3 * q], [p[0] + 3 * q, p[1] + 3 * q], [p[0] - 3 * q, p[1] + 3 * q]];
+      for (const o of pts) { const dx = o[0] - p[0], dy = o[1] - p[1], d2 = dx * dx + dy * dy; if (!d2 || d2 > 16 * q * q) continue;
+        const f = v => (v[0] - p[0]) * dx + (v[1] - p[1]) * dy - d2 / 2, out = []; // полуплоскость ближе к p, чем к o (Сазерленд — Ходжмен)
+        for (let k = 0; k < poly.length; k++) { const A = poly[k], B = poly[(k + 1) % poly.length], fa = f(A), fb = f(B);
+          if (fa <= 0) out.push(A); if (fa * fb < 0) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } }
+        poly = out; }
+      for (let k = 0; k < poly.length; k++) seg.push([poly[k], poly[(k + 1) % poly.length]]); }
   } else { // kagome: три семейства прямых, одно сдвинуто на полшага
     const d = r * Math.sqrt(3), R = Math.hypot(w, h);
     for (const [ang, off] of [[0, 0], [60, d / 2], [120, 0]]) {
@@ -805,8 +867,8 @@ function kumiko(opt) {
 
   // панель: рамка + решётка внутри окна
   const win = rect(BORDER, BORDER, W - BORDER, HP - BORDER);
-  const segs = patternSegments(opt.pattern, W - 2 * BORDER, HP - 2 * BORDER, cell)
-    .map(sg => toPath([[sg[0][0] + BORDER, sg[0][1] + BORDER], [sg[1][0] + BORDER, sg[1][1] + BORDER]]));
+  const segs = patternSegments(opt.pattern, W - 2 * BORDER, HP - 2 * BORDER, cell) // отрезок или ломаная (дуги)
+    .map(sg => toPath(sg.map(p => [p[0] + BORDER, p[1] + BORDER])));
   const co = new ClipperLib.ClipperOffset(2, .25 * SC);
   co.AddPaths(segs, ClipperLib.JoinType.jtSquare, ClipperLib.EndType.etOpenSquare);
   const lattice = new ClipperLib.Paths(); co.Execute(lattice, LINE / 2 * SC);
@@ -819,6 +881,12 @@ function kumiko(opt) {
   const panel = extrude(treePolys(panelTree), 0, T, (x, y) => [x < e ? bev : x > W - e ? W - bev : x, y]);
 
   const diffuser = extrude([{ outer: rect(bev + .5, BORDER - 2, W - bev - .5, HP - BORDER + 2), holes: [] }], 0, .6);
+  // «бумага» заодно с панелью (2 пластика): полупрозрачный слой DT в ячейках между планками, вровень с внутренней
+  // стороной. Печать лицом вверх: бумага на столе, над ней решётка; кромки сужаются к столу на 180/n — без поддержек
+  const built = opt.diffuser === 'built', DT = .6;
+  const paperA = built ? extrude(treePolys(clip(ClipperLib.ClipType.ctDifference, [win], treeToPaths(panelTree))), T - DT, DT) : [];
+  const flip = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1, T]];
+  const panelOut = built ? panel.map(s => transformShell(s, flip)) : panel, paper = paperA.map(s => transformShell(s, flip));
 
   // основание и верх: плита + бортик внутри панелей
   const Rout = W / (2 * S(PI / n)), Win = W - 2 * bev, Rin = Win / (2 * S(PI / n));
@@ -843,10 +911,10 @@ function kumiko(opt) {
                        [C(phi), 0, -S(phi), apo * S(phi) - C(phi) * W / 2 - S(phi) * dz],
                        [0, 1, 0, PLATE]];
     for (const s of panel) frameShells.push(transformShell(s, M(0)));
-    for (const s of diffuser) glow.push(transformShell(s, M(T)));
+    for (const s of built ? paperA : diffuser) glow.push(transformShell(s, built ? M(0) : M(T)));
   }
   return {
-    parts: { panel, diffuser, base, top },
+    parts: built ? { panel: panelOut, paper, base, top } : { panel, diffuser, base, top },
     preview: { body: frameShells, glow },
     info: { n, W, HP, diameter: 2 * (Rout + 4), height: 2 * PLATE + HP, panel: [W, HP], fitsBed: Math.max(W, HP) },
     checks: { lipFit: (apo - T) - lipOut * C(PI / n) },
@@ -2906,8 +2974,8 @@ if (typeof module !== 'undefined') module.exports = { mixWeights, mixLut, lin, p
 </script>
 <script>
 const $ = id => document.getElementById(id);
-const state = { custom: null, muralN: '2', wallMode: 'thin', support: 'stem', lavaMode: 'cracks', lavaInside: 'auto', lavaBlend: 'sharp', stepMode: 'dither', nozzle: .4, cpatSeed: 1, gradN: 4, jupS: 1, vxN: 2, depthN: 1, dotKind: 'fine', printer: 'u1', mode: 'kumiko', light: 'day', pattern: 'kikko', sides: 6, kind: 'lamp', socket: 'e27', lock: 'ring', joint: 'bayonet', colors: {} };
-const KUMIKO_NAMES = { kikko: 'киккō, черепаший панцирь', asanoha: 'асаноха, лист конопли', kagome: 'кагомэ, плетёная корзина' };
+const state = { kdiff: 'built', custom: null, muralN: '2', wallMode: 'thin', support: 'stem', lavaMode: 'cracks', lavaInside: 'auto', lavaBlend: 'sharp', stepMode: 'dither', nozzle: .4, cpatSeed: 1, gradN: 4, jupS: 1, vxN: 2, depthN: 1, dotKind: 'fine', printer: 'u1', mode: 'kumiko', light: 'day', pattern: 'kikko', sides: 6, kind: 'lamp', socket: 'e27', lock: 'ring', joint: 'bayonet', colors: {} };
+const KUMIKO_NAMES = { kikko: 'киккō, черепаший панцирь', asanoha: 'асаноха, лист конопли', kagome: 'кагомэ, плетёная корзина', masu: 'масу, мерные коробочки', yotsume: 'ёцумэ, четыре глаза', uroko: 'уроко, чешуя', hishi: 'хиси, ромбы', shippo: 'сиппо, семь сокровищ', seigaiha: 'сэйгайха, волны', voronoi: 'вороной, пена (не традиционный)' };
 
 // --- списки ---
 const groups = {};
@@ -3646,7 +3714,7 @@ function build() {
   try {
     if (state.mode !== 'lamp') $('dl3mf').hidden = true; $('printer-f').hidden = state.mode !== 'lamp';
     if (state.mode === 'kumiko') {
-      const r = kumiko({ pattern: state.pattern, sides: state.sides, W: num('k-W'), HP: num('k-HP'), T: num('k-T'), line: num('k-line'), cell: num('k-cell'), border: 7 });
+      const r = kumiko({ pattern: state.pattern, sides: state.sides, W: num('k-W'), HP: num('k-HP'), T: num('k-T'), line: num('k-line'), cell: num('k-cell'), border: 7, diffuser: state.kdiff });
       result = { kind: 'kumiko', r };
       showModel({ body: r.preview.body, shade: r.preview.glow, light: [0, 0, r.info.height / 2], H: r.info.height });
       const n = state.sides;
@@ -3658,7 +3726,7 @@ function build() {
       if (r.info.diameter > 250) w.push(`Основание ${r.info.diameter.toFixed(0)} мм шире многих столов — уменьшите ширину грани.`);
       if (num('k-line') < 1.6) w.push('Планки тоньше 1.6 мм: включите в слайсере тонкие стенки (Arachne).');
       setWarn(w);
-      $('howto').textContent = 'Панели печатаются лицом на стол без поддержек. Рассеиватель вклеивается изнутри (или рисовая бумага), панели склеиваются кромками, основание и кольцо держат шестигранник ровно. Внутрь — только светодиод.';
+      $('howto').textContent = (state.kdiff === 'built' ? 'Панели печатаются лицом вверх, «бумага» 0.6 мм — первыми слоями прямо на столе, вторым пластиком (panel-2-color.3mf). Рассеиватель вклеивать не нужно. Панели' : 'Панели печатаются лицом на стол без поддержек. Рассеиватель вклеивается изнутри (или рисовая бумага), панели') + ' склеиваются кромками, основание и кольцо держат шестигранник ровно. Внутрь — только светодиод.';
     } else if (state.mode === 'lamp') {
       $('dl3mf').hidden = false;
       const o = lampOpts(), r = lampModel(o.stepMode === 'both' ? { ...o, noRings: true } : o); // «как Mural» на экране — черновик, кольца по слою — при скачивании
@@ -3776,6 +3844,7 @@ const press = (id, v) => { for (const b of $(id).querySelectorAll('button')) b.s
 const setVal = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('input')); };
 seg('k-pattern', v => { state.pattern = v; build(); });
 seg('k-sides', v => { state.sides = +v; build(); });
+seg('k-diff', v => { state.kdiff = v; build(); });
 seg('light', v => { state.light = v; build(); });
 seg('l-kind', v => { state.kind = v; fitted = ''; build(); });
 seg('l-socket', v => { state.socket = v; if (v !== 'module') setVal('l-hole', SOCKETS[v].hole); else setVal('l-hole', 72); fitted = ''; build(); });
@@ -4009,7 +4078,14 @@ $('dl').addEventListener('click', async () => {
     const p = result.r.parts, n = state.sides;
     for (const [k, sh] of Object.entries(p)) zip.file(`${k}.stl`, toSTL(sh));
     name = `kumiko-${state.pattern}-${n}.zip`;
-    readme = `Кумико-фонарь: узор ${KUMIKO_NAMES[state.pattern]}, граней ${n}.\nПечатать: panel.stl × ${n}, diffuser.stl × ${n}, base.stl × 1, top.stl × 1.\nПанели — лицом на стол, без поддержек. Внутрь — только светодиод.\n`;
+    if (p.paper) { // панель с «бумагой» в 2 пластика: готовый раскрашенный 3MF (решётка — пластик 1, бумага — пластик 2; один объект: отдельными объектами Orca считает касание конфликтом путей)
+      const [cf, cp] = colorsFor('kumiko'), tcs = (sh, v) => sh.map(s => Object.assign(s, { tc: new Uint8Array(s.t.length / 3).fill(v) }));
+      const m = lamp3mf({ panel: [...tcs(p.panel, 0), ...tcs(p.paper, 1)] }, {}, { 1: cf, 2: cp }, { 3: 1, 1: 2 });
+      zip.file('panel-2-color.3mf', await makeZip(Object.entries(m.files).map(([f, t]) => [f, t, true])));
+      readme = `Кумико-фонарь: узор ${KUMIKO_NAMES[state.pattern]}, граней ${n}.\nПечатать: panel-2-color.3mf × ${n} (или panel.stl + paper.stl одним объектом), base.stl × 1, top.stl × 1.\n` +
+        `Панель печатается ЛИЦОМ ВВЕРХ: на столе — полупрозрачная «бумага» 0.6 мм (пластик 2: белый полупрозрачный PLA), над ней решётка (пластик 1: «дерево», непрозрачный). ` +
+        `Слой 0.2 мм, первый слой 0.2 мм — бумага ровно 3 слоя. Кромки сужаются к столу на ${(180 / n).toFixed(0)}° — поддержки не нужны. Если STL: загрузите panel.stl и paper.stl одним объектом из нескольких частей и назначьте пластики. Внутрь — только светодиод.\n`;
+    } else readme = `Кумико-фонарь: узор ${KUMIKO_NAMES[state.pattern]}, граней ${n}.\nПечатать: panel.stl × ${n}, diffuser.stl × ${n}, base.stl × 1, top.stl × 1.\nПанели — лицом на стол, без поддержек. Внутрь — только светодиод.\n`;
   } else if (result.kind === 'lamp') {
     const p = fullModel().parts, o = result.o;
     for (const [k, sh] of Object.entries(p)) zip.file(`${k}.stl`, toSTL(sh));
