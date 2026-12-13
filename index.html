@@ -1851,7 +1851,10 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
   if (o.seam) { const f0 = outerF, g = seamCut(o); outerF = (th, z) => f0(th, z) - g(th);
     // и изнутри: шов внутренней стенки тоже прячется в желобок (стенка там тоньше на обе глубины, но не тоньше 2 линий)
     const di = Math.max(0, Math.min(1, (o.wall - 2 * (o.nozzle || .4) - SEAM.d) / SEAM.d)), i0 = sf.inner;
-    if (di > 0) sf = { ...sf, inner: (th, z) => i0(th, z) + di * g(th) }; }
+    // тонкая стенка (0.8): на дне канавки осталась бы 1 линия — Orca рвёт там периметр, и шов уходит наружу. Тогда стенка
+    // изгибается складкой: изнутри выступ, толщина на дне — 2 линии
+    const ki = Math.max(0, Math.min(1, (2 * (o.nozzle || .4) + SEAM.d - o.wall) / SEAM.d));
+    if (di > 0) sf = { ...sf, inner: (th, z) => i0(th, z) + di * g(th) }; else if (ki > 0) sf = { ...sf, inner: (th, z) => i0(th, z) - ki * g(th) }; }
   if (o.cut && CUTS[o.cut]) return [cutWall(sf, o, z0, z1, outerF)];
   if (o.cpat && CPATS[o.cpat]) return patternWall(sf, o, z0, z1, outerF, alignTop);
   if (!layered(o) || !sf.crackAt) return [revolve(outerF, sf.inner, z0, z1, sf.NT, Math.max(2, Math.round(sf.NZ * (z1 - z0) / sf.H)), sf.phase)];
