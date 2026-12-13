@@ -275,6 +275,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       <div class="field" data-layers data-both><span class="lbl">Цветов</span>
         <div class="seg" id="l-muralN" role="group" aria-label="Сколько цветов"><button data-v="2" aria-pressed="true" title="Два цвета через слой, как раньше">2</button><button data-v="zones" aria-pressed="false" title="Фон и русла — каждый своей парой цветов: фон — цвета абажура и «фон 2», русла — «русла 2» и лавы. Внутри каждой зоны пары чередуются по второму рисунку">4 по зонам</button><button data-v="grad" aria-pressed="false" title="Рисунок идёт ступенями: абажур → цвет 2 → цвет 3 → лава; на каждой ступени чередуются два соседних цвета">4 градиентом</button><button data-v="mix" aria-pressed="false" title="Как FullSpectrum: 4 пластика в головках смешиваются тонкими слоями в любой цвет между «Смесь: фон» и «Смесь: лава». Слой 0.08–0.12 мм">Смесь</button></div></div>
       <div class="field" data-layers data-both><label for="l-stepPure">Чистые зоны <output id="o-l-stepPure"></output></label><input type="range" id="l-stepPure" min="0" max="0.4" step="0.05" value="0.15" title="Где рисунок почти одного цвета, оба слоя печатаются этим цветом: жёлтое остаётся чисто жёлтым и снаружи, и изнутри. 0 — строго через слой, как раньше"></div>
+      <label class="check" data-layers data-both><input type="checkbox" id="l-pureTilt"> Скосы и закрутка — сплошными цветами (без чередования слоёв, где стенка наклонена больше 17°; от 45° — сплошь)</label>
       <div class="field" data-layers data-both><label for="l-stepD">Выступ слоя <output id="o-l-stepD"></output></label><input type="range" id="l-stepD" min="0" max="0.8" step="0.05" value="0.2"></div>
       <div class="field" data-layers data-dither><label for="l-stepSat">Насыщенность (сколько максимум слоёв цвета лавы) <output id="o-l-stepSat"></output></label><input type="range" id="l-stepSat" min="0.1" max="1" step="0.05" value="1"></div>
       <div class="field" data-layers><label for="l-stepK">Контраст рисунка <output id="o-l-stepK"></output></label><input type="range" id="l-stepK" min="0" max="1" step="0.05" value="0.3"></div>
@@ -1855,7 +1856,17 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
   if (o.cpat && CPATS[o.cpat]) return patternWall(sf, o, z0, z1, outerF, alignTop);
   if (!layered(o) || !sf.crackAt) return [revolve(outerF, sf.inner, z0, z1, sf.NT, Math.max(2, Math.round(sf.NZ * (z1 - z0) / sf.H)), sf.phase)];
   const both = o.stepMode === 'both', L = o.layerH || .2, d = o.stepD ?? (both ? .45 : .2), K = 1 + 8 * (o.stepK ?? .3), sat = o.stepSat ?? 1;
-  const pureAt = typeof o.stepPure === 'function' ? o.stepPure : () => o.stepPure ?? .15; // функция от угла — для пробника «половина/половина»
+  const pure0 = typeof o.stepPure === 'function' ? o.stepPure : () => o.stepPure ?? .15; // функция от угла — для пробника «половина/половина»
+  // На скосе и закрутке ступеньки слоёв видны сверху/снизу, утопленный слой уже не прячется — чередование даёт полоски.
+  // Там чистая зона растёт до 0.5 (весь рисунок — сплошными цветами): tan наклона 0.3 (17°) — как было, 1 (45°) — сплошь. По умолчанию выкл.
+  const tiltK = o.stepPureTilt ?? 0, tiltAt = (th, z) => { const r = outerF(th, z), e = .5, dt = e / Math.max(r, 1);
+    const rz = (outerF(th, Math.min(sf.H, z + e)) - outerF(th, Math.max(0, z - e))) / (Math.min(sf.H, z + e) - Math.max(0, z - e)), rt = (outerF(th + dt, z) - outerF(th - dt, z)) / (2 * e);
+    return Math.abs(rz) / Math.hypot(1, rt); };
+  const NG = 720, tRows = new Map(), tiltG = (th, z) => { let row = tRows.get(z); // наклон по сетке углов: на кольцо — 720 точек, а не каждый вызов
+    if (!row) { row = new Float32Array(NG + 1); for (let i = 0; i < NG; i++) row[i] = tiltAt(TAU * i / NG, z); row[NG] = row[0]; tRows.set(z, row); }
+    const u = md(th, TAU) / TAU * NG, i = Math.min(NG - 1, Math.floor(u)); return row[i] + (row[i + 1] - row[i]) * (u - i); };
+  const pureAt = (th, z) => { const p = pure0(th); if (!(p > 0) || !(tiltK > 0)) return p; // 0 — строго через слой, как раньше
+    const t = Math.min(1, Math.max(0, (tiltG(th, z) - .3) / .7)) * Math.min(1, tiltK); return p + (.5 - p) * t; };
   const Nc = ditherCells(o), NT = Math.min(sf.NT, Math.max(180, Math.round(TAU * o.shadeR / 1.6))), out = [];
   const cK = (th, z) => Math.min(1, Math.max(0, (sf.crackAt(th, z) - .5) * K + .5)); // контраст рисунка
   // 4 цвета «как Mural» (только в режиме «через слой»): 'zones' — второй рисунок внутри фона и русел, 'grad' — ступени
@@ -1903,7 +1914,7 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
         s = { lo: 0, hi: 0, f, carry: c, col: c }; memo.set(q, s); return s; }
       else if (M4 === 'grad') { const t = 3 * cK(th, zc), b = Math.min(2, Math.floor(t)); lo = b; hi = b + 1; f = t - b; } // контраст — на весь рисунок, ступени — по нему
       else f = cK(th, zc);
-      const carry = (hi % 2 === 1) === lavaLayer ? hi : lo, pure = pureAt(th);
+      const carry = (hi % 2 === 1) === lavaLayer ? hi : lo, pure = pureAt(th, zc);
       s = { lo, hi, f, carry, col: f < pure ? lo : f > 1 - pure ? hi : carry }; memo.set(q, s); return s; };
     const off = th => { if (mixW) return d / 2; const s = stAt(th); return d * (s.carry === s.hi ? s.f : 1 - s.f); }; // смесь — ровная стенка, цвет дают сами слои
     // чистые зоны: где рисунок почти весь одного цвета, оба слоя этого цвета — утопленный сосед не подмешивает чужой цвет
@@ -1952,7 +1963,7 @@ function wallShells(sf, o, z0, z1, outerF, alignTop = false) {
   // «как Mural»: доля цвета скачет на линии c = 0.5 (и на краях чистых зон). Скачок между вершинами шейдер размазал бы
   // по треугольнику лесенкой, поэтому в вершины кладём плавный рисунок c (и pure), а долю считает шейдер в каждом пикселе (muralShare)
   for (let i = 0; i < pv.v.length; i += 3) { const th = Math.atan2(pv.v[i + 1], pv.v[i]), z = pv.v[i + 2];
-    if (both) { g.push(sf.crackAt(th, z)); pu.push(pureAt(th)); if (sub) sb.push(sub(th, z)); } else g.push(share(th, z)); }
+    if (both) { g.push(sf.crackAt(th, z)); pu.push(pureAt(th, z)); if (sub) sb.push(sub(th, z)); } else g.push(share(th, z)); }
   pv.g = Float32Array.from(g); pv.blend = true; out[0].preview = pv;
   if (both) pv.mural = { pure: Float32Array.from(pu), k: d / HIDE, c: K, n: M4 === 'zones' ? 1 : M4 === 'grad' ? 2 : M4 === 'mix' ? 3 : 0, sub: sub ? Float32Array.from(sb) : null }; // в вершинах — рисунок до контраста: обрезанный 0/1 дал бы край по сетке (лесенку)
   return out;
@@ -3369,7 +3380,7 @@ const loadDepth = () => edDepth.set(CURVES.depth[$('l-depthP').value][1]);
 function lampOpts() {
   const o = { draft: !!state.draft, wallMode: state.wallMode, support: state.support, kind: state.kind, socket: state.socket, shadeLock: state.lock, joint: state.joint,
     profile: edProfile.pts.map(p => p.slice()), twist: edTwist.pts.map(p => p.slice()), depth: edDepth.pts.map(p => p.slice()),
-    ped: $('l-ped').value, section: $('l-section').value, insert: $('l-insert').checked, cast: $('l-cast').checked, castW: num('l-castW'), castF: num('l-castF'), moire: $('l-moire').checked && state.socket !== 'module', moireP: num('l-moireP'), moireD: num('l-moireD'), moireA: num('l-moireA'), fitTest: $('l-test').checked, blendTest: $('l-blendTest').checked, seam: $('l-seam').checked, lavaEven: $('l-lavaEven').checked, patA: $('l-patA').value, patB: $('l-patB').value, stem: $('l-stem').value, base: $('l-base').value, legShape: $('l-legShape').value, legT: 6 };
+    ped: $('l-ped').value, section: $('l-section').value, insert: $('l-insert').checked, cast: $('l-cast').checked, castW: num('l-castW'), castF: num('l-castF'), moire: $('l-moire').checked && state.socket !== 'module', moireP: num('l-moireP'), moireD: num('l-moireD'), moireA: num('l-moireA'), fitTest: $('l-test').checked, blendTest: $('l-blendTest').checked, seam: $('l-seam').checked, stepPureTilt: $('l-pureTilt').checked ? 1 : 0, lavaEven: $('l-lavaEven').checked, patA: $('l-patA').value, patB: $('l-patB').value, stem: $('l-stem').value, base: $('l-base').value, legShape: $('l-legShape').value, legT: 6 };
   for (const k of ['nA', 'nB', 'mix', 'amp', 'shadeR', 'shadeH', 'wall', 'stemH', 'stemR', 'stemBend', 'baseR', 'baseH', 'legN', 'legH', 'legSpread', 'legW', 'led', 'waist', 'waistZ', 'rim', 'hole', 'seat', 'seatH', 'floor', 'lava', 'lavaCells', 'lavaW', 'lavaVeins', 'lavaWarp', 'lavaSeed', 'stepD', 'stepK', 'stepSat', 'stepPure', 'layerH', 'dotK', 'gradK', 'topoS', 'topoH', 'vitS', 'vitW', 'lenD', 'lenS', 'jupB', 'jupT', 'vxR', 'vxA', 'vxK', 'jpS', 'lavaAngle', 'sides', 'secK', 'soft', 'folds', 'tiers', 'tierFlare', 'pedH', 'pedR', 'pedTop', 'lockFit']) o[k] = num('l-' + k);
   for (const el of document.querySelectorAll('#g-lamp [data-sec]')) { const d = el.dataset.sec;
     el.hidden = o.section === 'round' || (d === 'poly' && o.section !== 'poly') || (d === 'soft' && !['poly', 'super'].includes(o.section)) || (d === 'n' && o.section === 'heart') || (d === 'k' && ['poly', 'heart'].includes(o.section)); }
