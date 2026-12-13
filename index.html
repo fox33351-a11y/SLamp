@@ -398,7 +398,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script>
+<script id="gen-src">
 // Геометрия для генератора фонарей: кинцуги-вазы и кумико-фонари.
 // Чистый JS, без DOM. Нужны глобальные ClipperLib и earcut (в браузере — со CDN).
 // Модель — набор замкнутых оболочек (shell): тело, трещины, детали. Слайсеры сами
@@ -3010,37 +3010,19 @@ function splitByMask(sh, thr) {
   return { v, t, g: Float32Array.from(g) };
 }
 
-function lamp3mf(parts, o, colors, remap = {}) { // remap: слот → номер пластика в файле (склейка и сжатие до 4 головок) // colors: { 1: '#rrggbb', 2: …, 3: …, 4: … }
+function lamp3mf(parts, o, colors, remap = {}, lazy = false) { // remap: слот → номер пластика в файле (склейка и сжатие до 4 головок) // colors: { 1: '#rrggbb', 2: …, 3: …, 4: … }
+  // lazy: модель — функция, отдающая куски текста по одному (makeZip жмёт и тут же отпускает каждый). Абажур «как Mural» —
+  // миллионы треугольников и сотни МБ текста: целиком в памяти вкладка не выдерживала («артефакт завис и перезапущен»).
   const used = new Set(), objs = [], items = [], muralIds = []; let id = 2, x = 0, y = 0, rowH = 0;
   const f = v => (Math.round(v * 1000) / 1000).toString();
-  // куски по 20 тыс. строк сразу склеиваются: миллионы мелких строк вершин и треугольников съедали гигабайты и роняли вкладку
-  const chunks = () => { const out = [], acc = []; return { out, add(s) { acc.push(s); if (acc.length >= 2e4) { out.push(acc.join('')); acc.length = 0; } }, done() { if (acc.length) out.push(acc.join('')); acc.length = 0; return out; } }; };
   const bands = bandsFor(o), nb = bands.length;
   for (const [k, shells] of Object.entries(parts)) {
     // оболочки с меткой sep (наружная «кожа» растра) — отдельным объектом на том же месте: слайсер не протянет её цвет в стенку
     const groups = [...new Set(shells.map(s => s.sep || ''))].map(g => [g, shells.filter(s => (s.sep || '') === g)]), ids = [];
     for (const [gname, gsh] of groups) {
-    const vs = chunks(), ts = chunks(); let base = 0;
-    for (const sh0 of gsh) {
-      // у лавового абажура граница цвета не должна идти по краям треугольников ступеньками: режем треугольники
-      // точно по линии «трещина / глыба» (маска g = 0.45); точка на ребре общая для соседей — сетка остаётся замкнутой
-      let sh = sh0; if (sh0.g && !sh0.tg && !sh0.tc) for (const thr of bands) sh = splitByMask(sh, thr);
-      for (let i = 0; i < sh.v.length; i += 3) vs.add(`<vertex x="${f(sh.v[i])}" y="${f(sh.v[i + 1])}" z="${f(sh.v[i + 2])}"/>`);
-      for (let i = 0; i < sh.t.length; i += 3) {
-        const a = sh.t[i], b = sh.t[i + 1], c = sh.t[i + 2];
-        // глыбы лавы: снаружи, где трещины нет (маска g у вершин: 1 — трещина, внутренняя стенка — 0.55)
-        // ступени: снизу вверх по маске — корка (3), средние цвета (5, 6), лава (1)
-        const gv = sh.tg ? sh.tg[i / 3] : sh.g ? (sh.g[a] + sh.g[b] + sh.g[c]) / 3 : null;
-        const lv = gv !== null ? bands.filter(x => gv > x).length : -1;
-        const slot = sh.tc ? TC_SLOT[sh.tc[i / 3]] : lv < 0 ? partSlot(k) : lv === 0 ? 3 : lv === nb ? 1 : 4 + lv;
-        const fs = remap[slot] ?? slot; used.add(fs);
-        ts.add(`<triangle v1="${a + base}" v2="${b + base}" v3="${c + base}" paint_color="${SLOT_CODE[fs]}" slic3rpe:mmu_segmentation="${SLOT_CODE[fs]}"/>`);
-      }
-      base += sh.v.length / 3;
-    }
-    objs.push(`<object id="${id}" name="${k}${gname ? '-' + gname : ''}" type="model" pid="1" pindex="${(remap[partSlot(k)] ?? partSlot(k)) - 1}"><mesh><vertices>`, ...vs.done(), '</vertices><triangles>', ...ts.done(), '</triangles></mesh></object>');
-    if (['shade', 'sample', 'coupon'].includes(k)) muralIds.push([id, k + (gname ? '-' + gname : '')]); // пробники печатаются первыми — те же настройки
-    ids.push(id++);
+      objs.push([id, k, gname, gsh]);
+      if (['shade', 'sample', 'coupon'].includes(k)) muralIds.push([id, k + (gname ? '-' + gname : '')]); // пробники печатаются первыми — те же настройки
+      ids.push(id++);
     }
     const bb = bbox(shells), n = k === 'leg' ? o.legN : 1;
     for (let c = 0; c < n; c++) { // раскладка на стол 256 мм рядами
@@ -3053,10 +3035,40 @@ function lamp3mf(parts, o, colors, remap = {}) { // remap: слот → номе
   const mats = [1, 2, 3, 4, 5, 6].map(i => `<base name="Пластик ${i}" displaycolor="${(colors[i] || '#cccccc').toUpperCase()}FF"/>`).join('');
   const head = '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="ru-RU" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" ' +
     'xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"><metadata name="Title">Лампа</metadata><resources>' + `<basematerials id="1">${mats}</basematerials>`;
-  // большой абажур «как Mural» — сотни МБ текста: одной строкой браузер его не соберёт (предел длины строки), поэтому
-  // тогда модель — массив кусков (makeZip склеит байты); небольшая — как раньше, строкой
-  const pieces = [head, ...objs, `</resources><build>${items.join('')}</build></model>`], len = pieces.reduce((s, p) => s + p.length, 0);
-  const model = len < 1e8 ? pieces.join('') : pieces;
+  function* gen() {
+    yield head;
+    // куски по 20 тыс. строк сразу склеиваются: миллионы мелких строк вершин и треугольников съедали гигабайты и роняли вкладку
+    const acc = []; function* add(str) { acc.push(str); if (acc.length >= 2e4) { yield acc.join(''); acc.length = 0; } }
+    for (const [oid, k, gname, gsh] of objs) {
+      yield `<object id="${oid}" name="${k}${gname ? '-' + gname : ''}" type="model" pid="1" pindex="${(remap[partSlot(k)] ?? partSlot(k)) - 1}"><mesh><vertices>`;
+      // у лавового абажура граница цвета не должна идти по краям треугольников ступеньками: режем треугольники
+      // точно по линии «трещина / глыба» (маска g = 0.45); точка на ребре общая для соседей — сетка остаётся замкнутой
+      const shs = gsh.map(sh0 => { let sh = sh0; if (sh0.g && !sh0.tg && !sh0.tc) for (const thr of bands) sh = splitByMask(sh, thr); return sh; });
+      for (const sh of shs) for (let i = 0; i < sh.v.length; i += 3) yield* add(`<vertex x="${f(sh.v[i])}" y="${f(sh.v[i + 1])}" z="${f(sh.v[i + 2])}"/>`);
+      if (acc.length) { yield acc.join(''); acc.length = 0; }
+      yield '</vertices><triangles>'; let base = 0;
+      for (const sh of shs) {
+        for (let i = 0; i < sh.t.length; i += 3) {
+          const a = sh.t[i], b = sh.t[i + 1], c = sh.t[i + 2];
+          // глыбы лавы: снаружи, где трещины нет (маска g у вершин: 1 — трещина, внутренняя стенка — 0.55)
+          // ступени: снизу вверх по маске — корка (3), средние цвета (5, 6), лава (1)
+          const gv = sh.tg ? sh.tg[i / 3] : sh.g ? (sh.g[a] + sh.g[b] + sh.g[c]) / 3 : null;
+          const lv = gv !== null ? bands.filter(x => gv > x).length : -1;
+          const slot = sh.tc ? TC_SLOT[sh.tc[i / 3]] : lv < 0 ? partSlot(k) : lv === 0 ? 3 : lv === nb ? 1 : 4 + lv;
+          const fs = remap[slot] ?? slot; used.add(fs);
+          yield* add(`<triangle v1="${a + base}" v2="${b + base}" v3="${c + base}" paint_color="${SLOT_CODE[fs]}" slic3rpe:mmu_segmentation="${SLOT_CODE[fs]}"/>`);
+        }
+        base += sh.v.length / 3;
+      }
+      if (acc.length) { yield acc.join(''); acc.length = 0; }
+      yield '</triangles></mesh></object>';
+    }
+    yield `</resources><build>${items.join('')}</build></model>`;
+  }
+  let model;
+  if (lazy) model = gen;
+  else { // как раньше: большой абажур — массив кусков (одной строкой браузер его не соберёт — предел длины строки), небольшой — строкой
+    const pieces = [...gen()], len = pieces.reduce((s, p) => s + p.length, 0); model = len < 1e8 ? pieces.join('') : pieces; }
   return {
     files: {
       '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>',
@@ -3068,7 +3080,7 @@ function lamp3mf(parts, o, colors, remap = {}) { // remap: слот → номе
         muralIds.map(([i, nm]) => `  <object id="${i}">\n    <metadata key="name" value="${nm}"/>\n    <metadata key="enable_overhang_speed" value="0"/>\n` +
           `    <metadata key="outer_wall_speed" value="${MURAL_SPEED}"/>\n    <metadata key="layer_height" value="${(o.layerH || .2).toFixed(2)}"/>\n  </object>\n`).join('') + '</config>\n' } : {}),
     },
-    slots: [...used].sort(),
+    get slots() { return [...used].sort(); }, // при lazy — известны, когда модель прочитана
   };
 }
 
@@ -4093,7 +4105,7 @@ async function saveBlob(blob, name, btn, what) {
   } finally { btn.disabled = false; }
 }
 // Свой zip на встроенном сжатии браузера: JSZip жмёт кусками по таймеру, и во фоновой вкладке это минуты.
-const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const CRC_MAKE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; }), CRC = CRC_MAKE();
 const crcRun = (d, c) => { for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); return c; }, crc32 = d => (crcRun(d, 0xFFFFFFFF) ^ 0xFFFFFFFF) >>> 0;
 // сжатие без Response: в части браузеров и песочниц Response(поток).blob() падает с «Failed to fetch».
 // Пишем в CompressionStream и читаем выход сами; сжатое копится кусками в Blob. next() отдаёт Uint8Array или null.
@@ -4109,10 +4121,11 @@ async function makeZip(files) { // files: [[имя, Uint8Array|string, сжим�
   const enc = new TextEncoder(), parts = [], central = []; let off = 0;
   for (const [name, raw, pack] of files) {
     let data, crc, body; const nm = enc.encode(name);
-    if (Array.isArray(raw)) { // огромная модель кусками: CRC и сжатие по кускам, без одного массива на сотни МБ
+    if (Array.isArray(raw) || typeof raw === 'function') { // огромная модель кусками (или функция-генератор кусков): CRC и сжатие по кускам, без одного массива на сотни МБ
       // поток: кусок → байты → CRC → сжатие, кусок сразу отпускается; сжатое копится в Blob, а не в одном массиве
-      let c = 0xFFFFFFFF, n = 0, i = 0;
-      body = await deflatePieces(() => { if (i >= raw.length) return null; const u = enc.encode(raw[i]); raw[i++] = null; c = crcRun(u, c); n += u.length; return u; });
+      let c = 0xFFFFFFFF, n = 0, i = 0; const it = typeof raw === 'function' ? raw() : null;
+      body = await deflatePieces(() => { let str; if (it) { const r = it.next(); if (r.done) return null; str = r.value; } else { if (i >= raw.length) return null; str = raw[i]; raw[i++] = null; }
+        const u = enc.encode(str); c = crcRun(u, c); n += u.length; return u; });
       crc = (c ^ 0xFFFFFFFF) >>> 0; data = { length: n };
     } else { data = typeof raw === 'string' ? enc.encode(raw) : raw; crc = crc32(data); body = pack && typeof CompressionStream !== 'undefined' ? await deflateRaw(data) : data; }
     const method = body === data ? 0 : 8;
@@ -4139,7 +4152,8 @@ function planSlots(r, o, colors) {
     if (k === 'shade' || k === 'sample' || k === 'coupon') { used.add(1); if (o.lavaOn) { used.add(3); for (let i = 1; i < bandsFor(o).length; i++) used.add(4 + i); } }
     else used.add(partSlot(k));
   }
-  const d = (a, b) => { const x = new THREE.Color(a), y = new THREE.Color(b); return (x.r - y.r) ** 2 + (x.g - y.g) ** 2 + (x.b - y.b) ** 2; }, to = {}, merged = [];
+  const rgb = c => { const n = parseInt(String(c).replace('#', '').slice(0, 6), 16) || 0; return [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => v / 255); }, // без THREE: считается и в фоновом потоке
+    d = (a, b) => { const x = rgb(a), y = rgb(b); return (x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2; }, to = {}, merged = [];
   for (const sl of [2, 4]) if (used.size > 4 && used.has(sl)) {
     used.delete(sl); const t = [...used].reduce((a, b) => d(colors[a], colors[sl]) <= d(colors[b], colors[sl]) ? a : b); to[sl] = t; merged.push([sl, t]);
   }
@@ -4152,20 +4166,45 @@ function planSlots(r, o, colors) {
 $('dl3mf').addEventListener('click', () => export3mf().finally(() => { pauseRender = false; }).catch(e => { $('dl3mf').disabled = false; $('status').textContent = `3MF не собрался: ${e.message}. Обновите страницу и попробуйте ещё раз; если не помогло — пришлите это сообщение.`; }));
 // полная модель для файла: на экране «как Mural» — черновик без колец по слою, кольца строятся только здесь
 const fullModel = () => result.o.draft || (result.r.parts.shade && result.r.parts.shade.some(s => s.noRings)) ? lampModel({ ...result.o, draft: false }) : result.r;
+// Сборка цветного 3MF: модель для печати, пластики, 3MF, сжатие. Возвращает { mf: Uint8Array, plan, slots, hasCoupon }.
+async function build3mfHere(o, colors) {
+  let r = fullModel(); const plan = planSlots(r, o, colors), m = lamp3mf(r.parts, o, plan.fcolors, plan.map, true), hasCoupon = !!r.parts.coupon; r = null;
+  const idle = () => new Promise(res => setTimeout(res, 300)); // паузы: сборщик мусора успевает освободить промежуточные строки
+  await idle(); const zb = await makeZip(Object.entries(m.files).map(([f, t]) => [f, t, true])); await idle();
+  return { mf: new Uint8Array(await zb.arrayBuffer()), plan, slots: m.slots, hasCoupon };
+}
+// то же в фоновом потоке (Worker из кода этой страницы). null — поток не запустился (песочница, старый браузер): тогда build3mfHere
+function build3mfWorker(o, colors) {
+  let src; try {
+    src = ['https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js', 'https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js'].map(u => `importScripts(${JSON.stringify(u)});`).join('') +
+      '\nself.postMessage({ ready: true });\n' + $('gen-src').textContent + `\nconst CRC = (${CRC_MAKE})(), crcRun = ${crcRun}, crc32 = ${crc32};\n` + [deflatePieces, deflateRaw, makeZip, planSlots].map(f => f.toString()).join('\n') +
+      `\nself.onmessage = async e => { try { const { o, colors } = e.data; let r = lampModel({ ...o, draft: false });
+        const plan = planSlots(r, o, colors), m = lamp3mf(r.parts, o, plan.fcolors, plan.map, true), hasCoupon = !!r.parts.coupon; r = null;
+        const zb = await makeZip(Object.entries(m.files).map(([f, t]) => [f, t, true])), buf = await zb.arrayBuffer();
+        self.postMessage({ buf, plan: { ...plan, used: [...plan.used] }, slots: m.slots, hasCoupon }, [buf]); } catch (err) { self.postMessage({ error: String(err && err.message || err) }); } };`;
+  } catch (e) { return Promise.resolve(null); }
+  return new Promise((resolve, reject) => {
+    let w, url, ready = false; const end = () => { try { w.terminate(); } catch (e) {} URL.revokeObjectURL(url); };
+    try { url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })); w = new Worker(url); } catch (e) { if (url) URL.revokeObjectURL(url); return resolve(null); }
+    w.onerror = e => { e.preventDefault(); end(); if (ready) reject(new Error(e.message || 'фоновый поток упал (не хватило памяти?)')); else resolve(null); };
+    w.onmessage = e => { const d = e.data; if (d.ready) { ready = true; return; } end();
+      if (d.error) return reject(new Error(d.error)); resolve({ mf: new Uint8Array(d.buf), plan: { ...d.plan, used: new Set(d.plan.used) }, slots: d.slots, hasCoupon: d.hasCoupon }); };
+    try { w.postMessage({ o, colors }); } catch (e) { end(); resolve(null); } // o не копируется (функции в настройках) — считаем здесь
+  });
+}
 async function export3mf() {
   if (!result || result.kind !== 'lamp') return;
   const o = result.o, [cb, cs, cl] = colorsFor('lamp'), lava = o.lavaOn;
   $('dl3mf').disabled = true; $('status').textContent = 'Строю слои для печати и собираю 3MF…'; pauseRender = true;
   await new Promise(res => setTimeout(res, 30));
-  let r = fullModel();
   const cpc = colorsFor('lamp'), m4 = layered(o) && o.stepMode === 'both' && (o.muralN === 'zones' || o.muralN === 'grad' || o.muralN === 'mix'), mid = m4 ? [cpc[3], cpc[4]] : lava ? midColors(cs, cl, bandsFor(o).length - 1) : [], colors = o.cpat ? { 1: cpc[2], 2: cb, 3: cpc[1], 4: '#ffd27a', 5: cpc[3], 6: cpc[4] } : { 1: lava ? cl : cs, 2: cb, 3: cs, 4: '#ffd27a', 5: mid[0], 6: mid[1] };
   const names = o.cpat ? { 1: 'узор: цвет 2', 2: 'основание, стойка, кольцо, ножки, переходник, поддон, пробник посадок', 3: 'узор: цвет 1 (фон, каркас, сердечник стенки)', 4: 'цветная вставка', 5: 'узор: цвет 3', 6: 'узор: цвет 4' } : { 1: lava ? 'лава — полупрозрачный, светится' : (DECOR[o.kind] ? DECOR[o.kind].toLowerCase() : 'абажур — полупрозрачный'), 2: 'основание, стойка, кольцо, ножки, переходник, поддон, пробник посадок',
     3: DECOR[o.kind] ? `${DECOR[o.kind].toLowerCase()} — основной цвет` : 'абажур — корка вокруг лавы', 4: 'цветная вставка — полупрозрачный другого цвета', 5: 'средний цвет перехода (ближе к абажуру)', 6: 'средний цвет перехода (ближе к лаве)' };
   if (m4 && !o.cpat && o.muralN === 'mix') { names[3] = 'Смесь: пластик 1'; names[1] = 'Смесь: пластик 2'; names[5] = 'Смесь: пластик 3'; names[6] = 'Смесь: пластик 4'; }
   else if (m4 && !o.cpat) { names[5] = o.muralN === 'zones' ? 'Mural: фон, второй цвет' : 'Mural: цвет 2'; names[6] = o.muralN === 'zones' ? 'Mural: русла, второй цвет' : 'Mural: цвет 3'; }
-  const plan = planSlots(r, o, colors), m = lamp3mf(r.parts, o, plan.fcolors, plan.map), hasCoupon = !!r.parts.coupon; r = null; const idle = () => new Promise(res => setTimeout(res, 300)); // паузы: сборщик мусора успевает освободить промежуточные строки
-  await idle(); const zb = await makeZip(Object.entries(m.files).map(([f, t]) => [f, t, true])); await idle();
-  const mf = new Uint8Array(await zb.arrayBuffer());
+  // кольца «как Mural» — миллионы треугольников и полминуты счёта: в фоновом потоке страница не замирает (иначе песочница
+  // считает артефакт зависшим и перезапускает). Нет потока — как раньше, здесь.
+  const res = await build3mfWorker(o, colors) || await build3mfHere(o, colors), { mf, plan, slots, hasCoupon } = res, m = { slots };
   const fnames = {}; for (const [sl, f] of Object.entries(plan.map)) if (plan.used.has(+sl) || plan.merged.some(x => x[0] === +sl)) (fnames[f] = fnames[f] || []).push(names[sl]);
   const u1 = o.printer !== 'p1s', who = u1 ? 'головка' : 'слот AMS';
   const txt = `Раскрашенный 3MF для ${PRINTERS[o.printer].name}: каждая деталь и каждый треугольник помечены номером пластика (${who}).\n` +
